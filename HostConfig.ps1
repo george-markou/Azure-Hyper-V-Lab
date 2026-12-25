@@ -1,3 +1,5 @@
+param([switch]$UseManagedIdentity)
+
 $ErrorActionPreference = 'Stop'
 
 Write-Host 'Installing package managers'
@@ -5,7 +7,7 @@ Write-Host 'Installing package managers'
 $chocoPath = Join-Path $env:ProgramData 'chocolatey\bin\choco.exe'
 if (-not (Test-Path -LiteralPath $chocoPath)) {
     $installer = (New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1')
-    Invoke-Expression $installer
+    & ([scriptblock]::Create($installer))
 }
 if (-not (Test-Path -LiteralPath $chocoPath)) {
     throw "Chocolatey was not installed at $chocoPath."
@@ -125,31 +127,48 @@ $shortcut.Save()
 
 Copy-Item -Path 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Administrative Tools\Hyper-V Manager.lnk' -Destination 'C:\Users\Public\Desktop\Hyper-V Manager.lnk' -Force
 
-Write-Host 'Installing the optional Active Directory scenario'
-$scenarioUrl = 'https://raw.githubusercontent.com/george-markou/Azure-Hyper-V-Lab/main/scenarios/Deploy-ADScenario.ps1'
-$scenarioPath = 'F:\VMS\Scenarios\Deploy-ADScenario.ps1'
-$scenarioPartial = "$scenarioPath.partial"
-try {
-    Invoke-WebRequest -Uri $scenarioUrl -OutFile $scenarioPartial -UseBasicParsing
-    if ((Get-Item -LiteralPath $scenarioPartial).Length -eq 0) {
-        throw 'The downloaded scenario script is empty.'
-    }
-    Move-Item -LiteralPath $scenarioPartial -Destination $scenarioPath -Force
+function Install-ScenarioShortcut {
+    param([string]$FileName, [string]$ShortcutName, [string]$Executable, [string[]]$ScenarioArguments)
 
-    $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $shortcut = $shell.CreateShortcut('C:\Users\Public\Desktop\Deploy AD Lab.lnk')
-    $shortcut.TargetPath = $windowsPowerShell
-    $shortcut.Arguments = "-NoProfile -WindowStyle Hidden -Command `"Start-Process -FilePath '$windowsPowerShell' -Verb RunAs -ArgumentList '-NoProfile', '-NoExit', '-File', '$scenarioPath'`""
-    $shortcut.WorkingDirectory = 'F:\VMS\Scenarios'
-    $shortcut.Save()
-}
-catch {
-    Write-Warning "Could not install the optional Active Directory scenario: $($_.Exception.Message)"
-}
-finally {
-    if (Test-Path -LiteralPath $scenarioPartial) {
-        Remove-Item -LiteralPath $scenarioPartial -Force -ErrorAction Continue
+    $scenarioUrl = "https://raw.githubusercontent.com/george-markou/Azure-Hyper-V-Lab/main/scenarios/$FileName"
+    $scenarioPath = Join-Path 'F:\VMS\Scenarios' $FileName
+    $scenarioPartial = "$scenarioPath.partial"
+    try {
+        if (-not (Test-Path -LiteralPath $Executable)) {
+            throw "PowerShell executable not found: $Executable"
+        }
+        Invoke-WebRequest -Uri $scenarioUrl -OutFile $scenarioPartial -UseBasicParsing
+        if ((Get-Item -LiteralPath $scenarioPartial).Length -eq 0) {
+            throw 'The downloaded scenario script is empty.'
+        }
+        Move-Item -LiteralPath $scenarioPartial -Destination $scenarioPath -Force
+
+        $arguments = @('-NoProfile', '-NoExit', '-File', $scenarioPath)
+        if ($ScenarioArguments) { $arguments += $ScenarioArguments }
+        $quotedArguments = @($arguments | ForEach-Object { "'$($_.Replace("'", "''"))'" }) -join ', '
+        $quotedExecutable = $Executable.Replace("'", "''")
+        $shortcut = $shell.CreateShortcut("C:\Users\Public\Desktop\$ShortcutName.lnk")
+        $shortcut.TargetPath = $windowsPowerShell
+        $shortcut.Arguments = "-NoProfile -WindowStyle Hidden -Command `"Start-Process -FilePath '$quotedExecutable' -Verb RunAs -ArgumentList $quotedArguments`""
+        $shortcut.WorkingDirectory = 'F:\VMS\Scenarios'
+        $shortcut.Save()
+    }
+    catch {
+        Write-Warning "Could not install the optional $ShortcutName scenario: $($_.Exception.Message)"
+    }
+    finally {
+        if (Test-Path -LiteralPath $scenarioPartial) {
+            Remove-Item -LiteralPath $scenarioPartial -Force -ErrorAction Continue
+        }
     }
 }
+
+$windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$powerShell7 = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
+Write-Host 'Installing optional lab scenarios'
+Install-ScenarioShortcut -FileName 'Deploy-ADScenario.ps1' -ShortcutName 'Deploy AD Lab' -Executable $windowsPowerShell
+$arcArguments = @('-EnableMonitoring')
+if ($UseManagedIdentity) { $arcArguments += '-UseManagedIdentity' }
+Install-ScenarioShortcut -FileName 'Deploy-ArcScenario.ps1' -ShortcutName 'Connect Lab to Azure Arc' -Executable $powerShell7 -ScenarioArguments $arcArguments
 
 Write-Host 'Host configuration completed successfully.'

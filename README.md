@@ -10,6 +10,7 @@ Deploy a Windows Server 2025 Datacenter VM in Azure with Hyper-V, DHCP, and tool
 - Hyper-V, DHCP, Containers, and related management tools, installed by a DSC extension.
 - An internal Hyper-V switch, NAT network, DHCP scope, and ReFS volume for nested VMs.
 - Chocolatey packages for Azure PowerShell, Azure CLI, Azure Storage Explorer, AzCopy, PowerShell, Windows Admin Center, and 7-Zip, plus a Windows Server 2025 evaluation ISO.
+- By default, a system-assigned managed identity with resource-group roles for the optional Azure Arc scenario.
 
 The host setup runs through a Custom Script Extension after the DSC extension. See [DSCInstallWindowsFeatures.ps1](./dsc/DSCInstallWindowsFeatures.ps1) and [HostConfig.ps1](./HostConfig.ps1).
 
@@ -17,10 +18,13 @@ The host setup runs through a Custom Script Extension after the DSC extension. S
 
 ![Azure Hyper-V Lab resource deployment architecture](./images/azure-hyperv-lab.png)
 
+The diagram shows the base host deployment; the optional managed identity, role assignments, and Azure Arc resources are not shown.
+
 ## Before you deploy
 
 - **Costs:** This template creates a standard, non-Spot VM. Compute, disks, public IP, and other resources can incur charges. Check [Azure VM pricing](https://azure.microsoft.com/pricing/details/virtual-machines/windows/) and disk pricing before deploying. Deallocate the VM when it is not in use; retained resources can still incur charges.
-- **Access:** The network security group allows RDP on TCP 3389 from any IP address. Restrict the source before deployment or use a private access method such as Azure Bastion.
+- **Access:** By default, RDP on TCP 3389 is allowed from any IP address. Set `rdpSourceAddressPrefix` to your trusted public IP or CIDR range, or use a private access method such as Azure Bastion. Code running on the host can use its managed identity.
+- **Permissions:** With `assignManagedIdentity=true` (the default), deployment requires permission to create role assignments in the resource group, in addition to permission to deploy the resources. The host identity can manage Azure Arc servers and monitoring resources throughout that group. Set `assignManagedIdentity=false` if you cannot assign roles; use interactive Azure sign-in for the Arc scenario instead.
 - **Data:** The VM's OS and data disks are configured to be deleted when the VM is deleted. Back up anything you need to keep.
 - **Availability:** The default size is `Standard_D8s_v5`. The allowed sizes support nested virtualization, Premium SSDs, and Trusted Launch, but availability, subscription restrictions, capacity, and vCPU quota vary by region. Check the desired size in your subscription:
 
@@ -38,7 +42,7 @@ The host setup runs through a Custom Script Extension after the DSC extension. S
 
 The button loads `main.json` from the repository's published `main` branch, not from your local checkout. The VM extensions also download their configuration files from that branch. Publish the template and scripts together before using the button to deploy local changes.
 
-Enter a VM name, administrator username, and password, and select an available region and VM size. The VM name must be at most 15 characters; use letters and numbers.
+Enter a VM name, administrator username, and password, and select an available region and VM size. Set `rdpSourceAddressPrefix` to your trusted public IP or CIDR range. The VM name must be at most 15 characters; use letters and numbers.
 
 ### Azure CLI
 
@@ -48,10 +52,12 @@ From the repository directory, deploy the local Bicep template to an existing re
 az deployment group create \
   --resource-group my-resource-group \
   --template-file main.bicep \
-  --parameters computerName=HyperVLab01 AdminUsername=labadmin
+  --parameters computerName=HyperVLab01 AdminUsername=labadmin \
+    rdpSourceAddressPrefix=203.0.113.10/32
 ```
 
 In an interactive session, Azure CLI prompts for the secure `AdminPassword` parameter. The location defaults to the resource group's location. If overriding it, choose a region where the selected VM size and image are available.
+Replace the example RDP address with your own trusted public IP. To deploy without the managed identity and role assignments, also pass `assignManagedIdentity=false`. Disabling the identity on an existing deployment does not automatically remove old role assignments.
 
 The CLI uses the local template, but the extensions still download their scripts from the published `main` branch. Ensure those published files match the version you intend to deploy.
 
@@ -102,6 +108,32 @@ Remove-DhcpServerv4OptionValue -ScopeId 172.16.0.0 -OptionId 6, 15
 ```
 
 The scope-option removal and restarting the completed lab after all guests are shut down have not yet been verified on a real host.
+
+## Optional Azure Arc lab
+
+The [Arc scenario](./scenarios/Deploy-ArcScenario.ps1) connects running nested `LAB-SRV*` guests to Azure Arc in the host's resource group and region. Create the AD lab first, or specify other Windows guests with `-VMName`. The domain controller is excluded unless explicitly named.
+
+Before using Arc, register these providers once per subscription with an account authorized to register resource providers:
+
+```sh
+for p in Microsoft.HybridCompute Microsoft.GuestConfiguration Microsoft.HybridConnectivity Microsoft.Monitor Microsoft.Insights; do
+  az provider register --namespace "$p" --wait
+done
+```
+
+On the host, open **Connect Lab to Azure Arc**, approve elevation, enter the guests' local Administrator password, and confirm the displayed subscription and servers. The shortcut enables monitoring and uses the managed identity when configured; otherwise, it prompts for Azure sign-in. Newly assigned roles can take up to 10 minutes to propagate. The guest agent receives a short-lived access token on its command line, which local administrators may be able to inspect while it runs.
+
+The monitoring option creates an Azure Monitor workspace and data collection rule and installs Azure Monitor Agent. Basic Azure Arc connectivity is free; Microsoft lists the [10 default OpenTelemetry metrics](https://learn.microsoft.com/en-us/azure/azure-monitor/vm/metrics-opentelemetry-guest-modify) as free to collect. Other services, additional metrics, logs, storage, and queries may incur charges; check [Azure Monitor pricing](https://azure.microsoft.com/pricing/details/monitor/) and the pricing for any enabled services.
+
+To disconnect, start an elevated PowerShell 7 window and run the following before deleting or rebuilding the nested VMs. Omit `-UseManagedIdentity` for interactive sign-in. All selected guests must be running; `-VMName` limits removal to named guests and keeps the shared monitoring resources.
+
+```powershell
+& 'F:\VMS\Scenarios\Deploy-ArcScenario.ps1' -Remove -UseManagedIdentity
+```
+
+Removal checks the host ownership tag on Arc servers, extensions, the workspace, and the rule. Associations cannot be tagged, so it checks their name and referenced rule instead. It refuses to disconnect a server with unrelated extensions or monitoring associations. It does not delete the resource group; deleting the entire resource group also deletes its Arc resources. Resources without the host ownership tag must be reviewed manually. If an existing Arc record conflicts with a guest that is not connected to it, review the record and its associated resources before removing it manually. Arc monitoring, removal, both-server onboarding, and the final interactive sign-in flow have not yet been verified on a real lab deployment.
+
+The scenario follows the approach used by [Azure Arc Jumpstart ArcBox](https://github.com/microsoft/azure_arc).
 
 ## Troubleshooting
 

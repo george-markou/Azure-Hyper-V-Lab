@@ -114,6 +114,9 @@ function New-LabGuest ([string]$Name) {
 
     New-VM -Name $Name -Generation 2 -MemoryStartupBytes 4GB -VHDPath $vhd -SwitchName $SwitchName | Out-Null
     Set-VM -Name $Name -ProcessorCount 2 -DynamicMemory -MemoryMinimumBytes 2GB -MemoryMaximumBytes 4GB -AutomaticCheckpointsEnabled $false
+    # Shut down with the host instead of saving state, and start the DC before the members
+    $startDelay = if ($Name -eq $dcName) { 0 } else { 180 }
+    Set-VM -Name $Name -AutomaticStopAction ShutDown -AutomaticStartAction Start -AutomaticStartDelay $startDelay
     Start-VM -Name $Name
 }
 

@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.34.44.8038",
-      "templateHash": "11303594286696917984"
+      "templateHash": "1366744273720371491"
     }
   },
   "parameters": {
@@ -33,6 +33,20 @@
       "type": "securestring",
       "metadata": {
         "description": "Admin User Password for the Host Virtual Machine"
+      }
+    },
+    "assignManagedIdentity": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Assign the host a managed identity and resource-group roles for Azure Arc. Deployment requires permission to create role assignments."
+      }
+    },
+    "rdpSourceAddressPrefix": {
+      "type": "string",
+      "defaultValue": "*",
+      "metadata": {
+        "description": "RDP source IP address or CIDR range. The default allows access from any IP; restrict it to your trusted public IP."
       }
     },
     "VirtualMachineSize": {
@@ -200,7 +214,7 @@
               "protocol": "Tcp",
               "sourcePortRange": "*",
               "destinationPortRange": "3389",
-              "sourceAddressPrefix": "*",
+              "sourceAddressPrefix": "[parameters('rdpSourceAddressPrefix')]",
               "destinationAddressPrefix": "*",
               "access": "Allow",
               "priority": 100,
@@ -302,6 +316,7 @@
       "apiVersion": "2021-03-01",
       "name": "[parameters('computerName')]",
       "location": "[parameters('location')]",
+      "identity": "[if(parameters('assignManagedIdentity'), createObject('type', 'SystemAssigned'), null())]",
       "properties": {
         "hardwareProfile": {
           "vmSize": "[parameters('VirtualMachineSize')]"
@@ -412,7 +427,7 @@
           "fileUris": [
             "https://raw.githubusercontent.com/george-markou/Azure-Hyper-V-Lab/main/HostConfig.ps1"
           ],
-          "commandToExecute": "powershell -ExecutionPolicy Unrestricted -File HostConfig.ps1"
+          "commandToExecute": "[format('powershell -ExecutionPolicy Unrestricted -File HostConfig.ps1{0}', if(parameters('assignManagedIdentity'), ' -UseManagedIdentity', ''))]"
         }
       },
       "dependsOn": [
@@ -421,6 +436,70 @@
       ],
       "metadata": {
         "description": "Custom Script Execution. Configuration of Server Roles, installation of Chocolatey and deployment of software."
+      }
+    },
+    {
+      "condition": "[parameters('assignManagedIdentity')]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2022-09-01",
+      "name": "[format('{0}-hostRoles', parameters('computerName'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "principalId": {
+            "value": "[reference(resourceId('Microsoft.Compute/virtualMachines', parameters('computerName')), '2021-03-01', 'full').identity.principalId]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.34.44.8038",
+              "templateHash": "15194990123520047734"
+            }
+          },
+          "parameters": {
+            "principalId": {
+              "type": "string",
+              "metadata": {
+                "description": "Principal ID of the lab host managed identity."
+              }
+            }
+          },
+          "variables": {
+            "roleIds": [
+              "cd570a14-e51a-42ad-bac8-bafd67325302",
+              "749f88d5-cbae-40b8-bcfc-e573ddc772fa"
+            ]
+          },
+          "resources": [
+            {
+              "copy": {
+                "name": "roles",
+                "count": "[length(variables('roleIds'))]"
+              },
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "name": "[guid(resourceGroup().id, parameters('principalId'), variables('roleIds')[copyIndex()])]",
+              "properties": {
+                "principalId": "[parameters('principalId')]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roleIds')[copyIndex()])]"
+              }
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Compute/virtualMachines', parameters('computerName'))]"
+      ],
+      "metadata": {
+        "description": "Assign the host identity Arc and monitoring roles in this resource group."
       }
     }
   ]

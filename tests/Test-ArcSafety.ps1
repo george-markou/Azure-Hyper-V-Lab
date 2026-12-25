@@ -1,0 +1,141 @@
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent $PSScriptRoot
+$source = Get-Content -Raw (Join-Path $repo 'scenarios/Deploy-ArcScenario.ps1')
+$tokens = $null
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+if ($errors.Count) { throw $errors }
+function Load-Function ([string]$name) {
+    $item = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $name }, $true)
+    if (-not $item) { throw "Missing $name" }
+    return $item.Extent.Text
+}
+. ([scriptblock]::Create((Load-Function 'Assert-ScenarioOwned')))
+$tagName = 'Project'
+$tagValue = 'Azure-Hyper-V-Lab'
+$ownerTag = 'LabHostId'
+$hostId = 'test-host'
+$owned = [pscustomobject]@{ tags = [pscustomobject]@{ Project = $tagValue; LabHostId = $hostId } }
+$other = [pscustomobject]@{ tags = [pscustomobject]@{ Project = $tagValue; LabHostId = 'other-host' } }
+Assert-ScenarioOwned $owned 'owned'
+try { Assert-ScenarioOwned $other 'other'; throw 'Other host accepted' }
+catch { if ($_.Exception.Message -notlike '*not owned*') { throw } }
+try { Assert-ScenarioOwned ([pscustomobject]@{ tags = @{} }) 'untagged'; throw 'Untagged resource accepted' }
+catch { if ($_.Exception.Message -notlike '*not owned*') { throw } }
+
+. ([scriptblock]::Create((Load-Function 'Get-ArmList')))
+function Invoke-Arm {
+    param($Method, $Path, $Body, $Allow)
+    if ($script:pagination -eq 'hostile') {
+        return [pscustomobject]@{ Body = [pscustomobject]@{ value = @('first'); nextLink = 'https://example.invalid/x' } }
+    }
+    if ($Path -eq '/first') {
+        return [pscustomobject]@{ Body = [pscustomobject]@{ value = @('first'); nextLink = 'https://management.azure.com/second?x=1' } }
+    }
+    if ($Path -eq '/second?x=1') {
+        return [pscustomobject]@{ Body = [pscustomobject]@{ value = @('second'); nextLink = $null } }
+    }
+    throw "Unexpected path $Path"
+}
+if ((@(Get-ArmList '/first') -join ',') -ne 'first,second') { throw 'Pagination failed' }
+$script:pagination = 'hostile'
+try { Get-ArmList '/first' | Out-Null; throw 'Unsafe continuation accepted' }
+catch { if ($_.Exception.Message -notlike '*unexpected continuation*') { throw } }
+
+$start = $source.IndexOf('### Remove ###')
+$end = $source.IndexOf('### 1. Choose and check the guests ###')
+$removeBlock = [scriptblock]::Create($source.Substring($start, $end - $start))
+$groupPath = '/subscriptions/test/resourceGroups/lab'
+$workspaceName = 'amw-hypervlab'
+$dcrName = 'MSVMOtel-eastus-hypervlab'
+$workspacePath = "$groupPath/providers/Microsoft.Monitor/accounts/$workspaceName"
+$dcrPath = "$groupPath/providers/Microsoft.Insights/dataCollectionRules/$dcrName"
+$machineApi = '2024-07-10'
+$associationApi = '2022-06-01'
+$workspaceApi = '2023-04-03'
+$dcrApi = '2024-03-11'
+$associationName = 'hypervlab-otel'
+$VMName = $null
+$Remove = $true
+$Force = $true
+$ResourceGroup = 'lab'
+$machine = [pscustomobject]@{ name = 'LAB-SRV01'; tags = $owned.tags }
+$ownedExtension = [pscustomobject]@{ name = 'AzureMonitorWindowsAgent'; tags = $owned.tags }
+$script:extension = $ownedExtension
+$ownedAssociation = [pscustomobject]@{ name = $associationName; properties = [pscustomobject]@{ dataCollectionRuleId = $dcrPath } }
+$script:association = $ownedAssociation
+$script:guestState = 'Running'
+function Get-MachinePath ([string]$Name) { "$groupPath/providers/Microsoft.HybridCompute/machines/$Name" }
+function Get-VM { [pscustomobject]@{ Name = 'LAB-SRV01'; State = $script:guestState } }
+function Get-GuestCredential { param($Name) 'test-credential' }
+function Get-ArmToken { 'test-token' }
+function Invoke-Command { param($VMName, $Credential, $ScriptBlock) $script:disconnected = $true }
+function Wait-Until { param($What, $Test) if (-not (& $Test)) { throw "Wait failed: $What" } }
+function Get-ArmList {
+    param($Path)
+    if ($Path -eq "$groupPath/providers/Microsoft.HybridCompute/machines?api-version=$machineApi") { return $machine }
+    if ($Path -like '*/extensions?*') { return $script:extension }
+    if ($Path -like '*/dataCollectionRuleAssociations?*') { return $script:association }
+    throw "Unexpected list $Path"
+}
+function Invoke-Arm {
+    param($Method, $Path, $Body, $Allow)
+    if ($Method -eq 'DELETE') {
+        $script:deletes += $Path
+        if ($Path -like '*/extensions/*') { $script:extensionDeleted = $true }
+        return [pscustomobject]@{ Status = 200 }
+    }
+    if ($Path -like '*/extensions/*' -and $script:extensionDeleted) { return [pscustomobject]@{ Status = 404 } }
+    if ($Path -like '*/dataCollectionRuleAssociations/*') { return [pscustomobject]@{ Status = 200; Body = $script:association } }
+    if ($Path -like '*/extensions/*') { return [pscustomobject]@{ Status = 200; Body = $script:extension } }
+    if ($Path -like "$dcrPath*" -or $Path -like "$workspacePath*") {
+        return [pscustomobject]@{ Status = 200; Body = $(if ($script:unownedWorkspace -and $Path -like "$workspacePath*") { $other } else { $owned }) }
+    }
+    throw "Unexpected $Method $Path"
+}
+
+$script:deletes = @()
+$script:unownedWorkspace = $true
+try { & $removeBlock; throw 'Unowned workspace accepted' }
+catch { if ($_.Exception.Message -notlike '*not owned*') { throw } }
+if ($deletes.Count) { throw 'Deleted resources before rejecting unowned workspace' }
+$script:unownedWorkspace = $false
+$script:extension = [pscustomobject]@{ name = 'AzureMonitorWindowsAgent'; tags = $other.tags }
+try { & $removeBlock; throw 'Unowned extension accepted' }
+catch { if ($_.Exception.Message -notlike '*not owned*') { throw } }
+if ($deletes.Count) { throw 'Deleted resources before rejecting unowned extension' }
+$script:extension = $ownedExtension
+$script:association = [pscustomobject]@{ name = 'other'; properties = [pscustomobject]@{ dataCollectionRuleId = '/other' } }
+try { & $removeBlock; throw 'Unrelated association accepted' }
+catch { if ($_.Exception.Message -notlike '*unrelated data collection association*') { throw } }
+if ($deletes.Count) { throw 'Deleted resources before rejecting unrelated association' }
+$script:association = $ownedAssociation
+$script:guestState = 'Off'
+try { & $removeBlock; throw 'Stopped guest accepted' }
+catch { if ($_.Exception.Message -notlike '*must be running*') { throw } }
+if ($deletes.Count) { throw 'Deleted resources before rejecting stopped guest' }
+$script:guestState = 'Running'
+$script:disconnected = $false
+$script:extensionDeleted = $false
+& $removeBlock
+if (-not $disconnected -or $deletes.Count -ne 4) { throw "Unexpected cleanup result: $($deletes -join ', ')" }
+if ($deletes -contains "${groupPath}?api-version=2021-04-01") { throw 'Resource group was deleted' }
+$VMName = @('LAB-SRV01')
+$script:deletes = @()
+$script:disconnected = $false
+$script:extensionDeleted = $false
+& $removeBlock
+if (-not $disconnected -or $deletes.Count -ne 2) { throw 'Selected server cleanup changed shared monitoring resources' }
+$start = $source.IndexOf('### 3. Connect the guests ###')
+$end = $source.IndexOf('### 4. Monitoring ###')
+$connectBlock = [scriptblock]::Create($source.Substring($start, $end - $start))
+$credentials = @{ 'LAB-SRV01' = 'test-credential' }
+function Get-AgentState { $null }
+function Invoke-Arm {
+    param($Method, $Path, $Body, $Allow)
+    if ($Method -ne 'GET') { throw "Unexpected mutation: $Method $Path" }
+    return [pscustomobject]@{ Status = 200; Body = $owned }
+}
+try { & $connectBlock; throw 'Existing Arc record accepted' }
+catch { if ($_.Exception.Message -notlike '*remove it manually*') { throw } }
+Write-Host 'PASS: ownership, continuation safety, and Arc removal safeguards'
