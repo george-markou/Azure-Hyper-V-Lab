@@ -12,15 +12,15 @@ param AdminUsername string
 @secure()
 param AdminPassword string
 
-@description('Size of the Host Virtual Machine')
+@description('Host VM size supporting nested virtualization, Premium SSDs, and Trusted Launch. Availability varies by region and subscription.')
 @allowed([
-  'Standard_D2_v4'
-  'Standard_D4_v4'
-  'Standard_D8_v4'
-  'Standard_D16_v4'
-  'Standard_D32_v4'
-  'Standard_D48_v4'
-  'Standard_D64_v4'
+  'Standard_D2s_v3'
+  'Standard_D4s_v3'
+  'Standard_D8s_v3'
+  'Standard_D16s_v3'
+  'Standard_D32s_v3'
+  'Standard_D48s_v3'
+  'Standard_D64s_v3'
   'Standard_D2s_v4'
   'Standard_D4s_v4'
   'Standard_D8s_v4'
@@ -28,13 +28,6 @@ param AdminPassword string
   'Standard_D32s_v4'
   'Standard_D48s_v4'
   'Standard_D64s_v4'
-  'Standard_D2_v5'
-  'Standard_D4_v5'
-  'Standard_D8_v5'
-  'Standard_D16_v5'
-  'Standard_D32_v5'
-  'Standard_D48_v5'
-  'Standard_D64_v5'
   'Standard_D2s_v5'
   'Standard_D4s_v5'
   'Standard_D8s_v5'
@@ -42,13 +35,15 @@ param AdminPassword string
   'Standard_D32s_v5'
   'Standard_D48s_v5'
   'Standard_D64s_v5'
-  'Standard_D2_v6'
-  'Standard_D4_v6'
-  'Standard_D8_v6'
-  'Standard_D16_v6'
-  'Standard_D32_v6'
-  'Standard_D48_v6'
-  'Standard_D64_v6'
+  'Standard_D96s_v5'
+  'Standard_D2as_v5'
+  'Standard_D4as_v5'
+  'Standard_D8as_v5'
+  'Standard_D16as_v5'
+  'Standard_D32as_v5'
+  'Standard_D48as_v5'
+  'Standard_D64as_v5'
+  'Standard_D96as_v5'
   'Standard_D2s_v6'
   'Standard_D4s_v6'
   'Standard_D8s_v6'
@@ -56,38 +51,30 @@ param AdminPassword string
   'Standard_D32s_v6'
   'Standard_D48s_v6'
   'Standard_D64s_v6'
-  'Standard_D2_v3'
-  'Standard_D4_v3'
-  'Standard_D8_v3'
-  'Standard_D16_v3'
-  'Standard_D32_v3'
-  'Standard_D2s_v3'
-  'Standard_D4s_v3'
-  'Standard_D8s_v3'
-  'Standard_D16s_v3'
-  'Standard_D32s_v3'
-  'Standard_D64_v3'
-  'Standard_E2_v3'
-  'Standard_E4_v3'
-  'Standard_E8_v3'
-  'Standard_E16_v3'
-  'Standard_E32_v3'
-  'Standard_E64_v3'
-  'Standard_D64s_v3'
+  'Standard_D96s_v6'
+  'Standard_D128s_v6'
+  'Standard_D192s_v6'
+  'Standard_D2s_v7'
+  'Standard_D4s_v7'
+  'Standard_D8s_v7'
+  'Standard_D16s_v7'
+  'Standard_D32s_v7'
+  'Standard_D48s_v7'
+  'Standard_D64s_v7'
+  'Standard_D96s_v7'
+  'Standard_D128s_v7'
+  'Standard_D192s_v7'
+  'Standard_D248s_v7'
+  'Standard_D372s_v7'
   'Standard_E2s_v3'
   'Standard_E4s_v3'
   'Standard_E8s_v3'
   'Standard_E16s_v3'
+  'Standard_E20s_v3'
   'Standard_E32s_v3'
+  'Standard_E48s_v3'
   'Standard_E64s_v3'
-  'Standard_E2_v4'
-  'Standard_E4_v4'
-  'Standard_E8_v4'
-  'Standard_E16_v4'
-  'Standard_E20_v4'
-  'Standard_E32_v4'
-  'Standard_E48_v4'
-  'Standard_E64_v4'
+  'Standard_E64is_v3'
   'Standard_E2s_v4'
   'Standard_E4s_v4'
   'Standard_E8s_v4'
@@ -96,7 +83,51 @@ param AdminPassword string
   'Standard_E32s_v4'
   'Standard_E48s_v4'
   'Standard_E64s_v4'
-  'Standard_E80s_v4'
+  'Standard_E80is_v4'
+  'Standard_E2s_v5'
+  'Standard_E4s_v5'
+  'Standard_E8s_v5'
+  'Standard_E16s_v5'
+  'Standard_E20s_v5'
+  'Standard_E32s_v5'
+  'Standard_E48s_v5'
+  'Standard_E64s_v5'
+  'Standard_E96s_v5'
+  'Standard_E104is_v5'
+  'Standard_E2as_v5'
+  'Standard_E4as_v5'
+  'Standard_E8as_v5'
+  'Standard_E16as_v5'
+  'Standard_E20as_v5'
+  'Standard_E32as_v5'
+  'Standard_E48as_v5'
+  'Standard_E64as_v5'
+  'Standard_E96as_v5'
+  'Standard_E112ias_v5'
+  'Standard_E2s_v6'
+  'Standard_E4s_v6'
+  'Standard_E8s_v6'
+  'Standard_E16s_v6'
+  'Standard_E20s_v6'
+  'Standard_E32s_v6'
+  'Standard_E48s_v6'
+  'Standard_E64s_v6'
+  'Standard_E96s_v6'
+  'Standard_E128s_v6'
+  'Standard_E192is_v6'
+  'Standard_E2s_v7'
+  'Standard_E4s_v7'
+  'Standard_E8s_v7'
+  'Standard_E16s_v7'
+  'Standard_E20s_v7'
+  'Standard_E32s_v7'
+  'Standard_E48s_v7'
+  'Standard_E64s_v7'
+  'Standard_E96s_v7'
+  'Standard_E128s_v7'
+  'Standard_E192s_v7'
+  'Standard_E248s_v7'
+  'Standard_E372is_v7'
   'Standard_F2s_v2'
   'Standard_F4s_v2'
   'Standard_F8s_v2'
@@ -105,20 +136,6 @@ param AdminPassword string
   'Standard_F48s_v2'
   'Standard_F64s_v2'
   'Standard_F72s_v2'
-  'Standard_M8ms'
-  'Standard_M16ms'
-  'Standard_M32ts'
-  'Standard_M32ls'
-  'Standard_M32ms'
-  'Standard_M64s'
-  'Standard_M64ls'
-  'Standard_M64ms'
-  'Standard_M128s'
-  'Standard_M128ms'
-  'Standard_M64'
-  'Standard_M64m'
-  'Standard_M128'
-  'Standard_M128m'
 ])
 param VirtualMachineSize string = 'Standard_D8s_v5'
 
@@ -131,7 +148,7 @@ param subnetPrefix string = '192.168.0.0/28'
 @description('Deployment of Network Security Group(NSG)')
 resource nsg 'Microsoft.Network/networkSecurityGroups@2021-05-01' = {
   name: '${computerName}-nsg'
-  location: resourceGroup().location
+  location: location
   properties: {
     securityRules: [
       {
@@ -158,7 +175,7 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2021-05-01' = {
 @description('Deployment of Virtual Network(VNet)')
 resource vnet 'Microsoft.Network/virtualNetworks@2021-05-01' = {
   name: '${vnetName}-vnet'
-  location: resourceGroup().location
+  location: location
    properties: {
     addressSpace: {
       addressPrefixes: [
@@ -179,7 +196,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2021-05-01' = {
 @description('Deployment of Public IP Address(PIP)')
 resource vmPip 'Microsoft.Network/publicIPAddresses@2021-02-01' = {
   name: '${computerName}-pip'
-  location: resourceGroup().location
+  location: location
   sku: {
     name: 'Standard'
     tier: 'Regional'
@@ -193,7 +210,7 @@ resource vmPip 'Microsoft.Network/publicIPAddresses@2021-02-01' = {
 @description('Deployment of Network Interface Card(NIC)')
 resource vmNic 'Microsoft.Network/networkInterfaces@2021-05-01' = {
   name: '${computerName}-nic'
-  location: resourceGroup().location
+  location: location
   properties: {
   ipConfigurations: [
   {
@@ -215,9 +232,10 @@ resource vmNic 'Microsoft.Network/networkInterfaces@2021-05-01' = {
     ]
   }
   enableIPForwarding: true
+  enableAcceleratedNetworking: true
   networkSecurityGroup: {
     id: nsg.id
-    location: resourceGroup().location
+    location: location
   }
   }
 }
