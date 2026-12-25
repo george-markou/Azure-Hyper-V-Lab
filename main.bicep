@@ -12,6 +12,12 @@ param AdminUsername string
 @secure()
 param AdminPassword string
 
+@description('Assign the host a managed identity and resource-group roles for Azure Arc. Deployment requires permission to create role assignments.')
+param assignManagedIdentity bool = true
+
+@description('RDP source IP address or CIDR range. The default allows access from any IP; restrict it to your trusted public IP.')
+param rdpSourceAddressPrefix string = '*'
+
 @description('Host VM size supporting nested virtualization, Premium SSDs, and Trusted Launch. Availability varies by region and subscription.')
 @allowed([
   'Standard_D2s_v3'
@@ -157,7 +163,7 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2021-05-01' = {
           protocol: 'Tcp'
           sourcePortRange: '*'
           destinationPortRange: '3389'
-          sourceAddressPrefix: '*'
+          sourceAddressPrefix: rdpSourceAddressPrefix
           destinationAddressPrefix: '*'
           access: 'Allow'
           priority: 100
@@ -244,6 +250,9 @@ resource vmNic 'Microsoft.Network/networkInterfaces@2021-05-01' = {
 resource vm 'Microsoft.Compute/virtualMachines@2021-03-01' = {
   name: computerName
   location: location
+  identity: assignManagedIdentity ? {
+    type: 'SystemAssigned'
+  } : null
   properties: {
     hardwareProfile: {
       vmSize: VirtualMachineSize
@@ -344,10 +353,19 @@ resource hostVmSetupExtension 'Microsoft.Compute/virtualMachines/extensions@2021
       fileUris: [
         'https://raw.githubusercontent.com/george-markou/Azure-Hyper-V-Lab/main/HostConfig.ps1'
       ]
-      commandToExecute: 'powershell -ExecutionPolicy Unrestricted -File HostConfig.ps1'
+      commandToExecute: 'powershell -ExecutionPolicy Unrestricted -File HostConfig.ps1${assignManagedIdentity ? ' -UseManagedIdentity' : ''}'
     }
+
   }
   dependsOn: [
     vmExtension
   ]
+}
+
+@description('Assign the host identity Arc and monitoring roles in this resource group.')
+module hostRoles 'hostRoles.bicep' = if (assignManagedIdentity) {
+  name: '${computerName}-hostRoles'
+  params: {
+    principalId: vm.identity.principalId
+  }
 }
