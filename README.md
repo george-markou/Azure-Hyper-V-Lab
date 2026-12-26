@@ -2,6 +2,8 @@
 
 Deploy a Windows Server 2025 Datacenter VM in Azure with Hyper-V, DHCP, and tools for running nested virtual machines. The lab is intended for learning, testing, and proof-of-concept workloads.
 
+Start by deploying and connecting to the host. You can then create an [Active Directory lab](#optional-active-directory-lab), add an [IIS and SQL Express lab](#optional-iis-and-sql-express-lab), or [connect servers to Azure Arc](#optional-azure-arc-lab). The scenarios run only when you start them.
+
 ## What is deployed
 
 - A Windows Server 2025 Generation 2 VM with Trusted Launch and nested virtualization.
@@ -42,7 +44,11 @@ The diagram shows the base host deployment; the optional managed identity, role 
 
 The button loads `main.json` from the repository's published `main` branch, not from your local checkout. The VM extensions also download their configuration files from that branch. Publish the template and scripts together before using the button to deploy local changes.
 
-Enter a VM name, administrator username, and password, and select an available region and VM size. Set `rdpSourceAddressPrefix` to your trusted public IP or CIDR range. The VM name must be at most 15 characters; use letters and numbers.
+1. Select the button and sign in to Azure.
+2. Select a subscription, resource group, and available region.
+3. Enter a VM name, administrator username, and password. The VM name must be at most 15 characters; use letters and numbers.
+4. Choose an available VM size and set `rdpSourceAddressPrefix` to your trusted public IP or CIDR range.
+5. Review the settings and start the deployment.
 
 ### Azure CLI
 
@@ -63,10 +69,10 @@ The CLI uses the local template, but the extensions still download their scripts
 
 ## Connect and use the lab
 
-1. Wait for the deployment and both VM extensions to finish; setup time depends on downloads and package installation.
-2. Connect to the VM's public IP with Remote Desktop using the administrator credentials.
-3. Open Hyper-V Manager or Windows Admin Center on the host.
-4. Create nested VMs and attach the evaluation ISO from `F:\VMS\ISO`.
+1. In the Azure portal, open the deployed VM and check **Extensions + applications**. Wait for both VM extensions to finish; setup time depends on downloads and package installation.
+2. Find the VM's public IP address on its **Overview** page.
+3. Connect to that address with Remote Desktop, using the administrator credentials you entered during deployment.
+4. On the host desktop, open **Hyper-V Manager** to manage nested VMs. You can create your own VMs with the evaluation ISO in `F:\VMS\ISO`, or follow a scenario below.
 
 The host setup uses these paths:
 
@@ -80,19 +86,87 @@ The host setup uses these paths:
 
 The internal switch and NAT use `172.16.0.0/24`; DHCP assigns addresses from `172.16.0.10` through `172.16.0.100`.
 
+## Guided lab launcher
+
+Open **Azure Hyper-V Lab** on the host desktop. This local Windows HTML Application replaces the individual scenario shortcuts with guided instructions, resource diagrams, and **Run** buttons.
+
+The launcher includes a generated lab banner and a logical AD topology showing the default single forest/root domain, domain controller, member servers, and optional IIS/SQL members. These illustrations do not query running VMs.
+
+1. Choose a scenario and review its prerequisites and resource requirements.
+2. Select **Run**, fill in the setup options, and select **Start build**. Confirm the request and approve Windows elevation.
+3. Enter the lab password in the native **Windows credential dialog**, not in the launcher. Its username is fixed to Administrator; domain credentials are constructed by each scenario.
+4. Follow the stage progress and live log inside the launcher. Answer any non-secret confirmation in its response box. Azure interactive sign-in may open a separate authentication window.
+5. Wait for **Build completed**, **failed**, or **cancelled**. A launch request alone does not mean the build succeeded.
+
+The launcher uses [Invoke-LabScenario.ps1](./scenarios/Invoke-LabScenario.ps1) to run the three fixed scenario scripts in a hidden elevated PowerShell process. AD and IIS/SQL percentages count completed scenario stages, not elapsed time or an individual nested cmdlet's progress; Arc is indeterminate until completion. The diagrams still show default resources, not live VM state. Arc Run enables monitoring and uses the host's configured identity mode. Cleanup remains a separate, deliberate operation; see each scenario's removal instructions below.
+
+**Build records:** Setup options, recent logs, progress, and non-secret prompt responses are exchanged in `F:\VMS\Scenarios\Runs\<run-id>`. The runner restricts the run directory to the launching account, administrators, and SYSTEM. Passwords are not written to these files or process arguments. Logs may contain VM names, Azure subscription details, and errors; inspect them before sharing. Do not enter passwords in the response box. Existing guest setup still temporarily stores its password as described below.
+
+Run the launcher under the host administrator account and approve elevation for that same account. Keep the launcher open until the build finishes, especially while a confirmation is pending. Closing it does not stop the runner, and reopening it does not reattach to the previous build. A second active runner is rejected to prevent conflicting VM changes. If no status arrives, check elevation/policy and the run folder before retrying; do not assume the VMs were untouched. Terminal failures are not rolled back automatically. Direct PowerShell commands below remain available for troubleshooting.
+
+**Verify on Windows before sharing:** Cancel the credential dialog and check for **Build cancelled** without new VMs. Then run an AD build and verify progress/log updates and **Build completed**. For Arc, verify that the real subscription and server list appear before its confirmation; answer `no` first to confirm cancellation, then retry and answer `yes`. Automated runner/launcher tests do not replace these native-dialog, elevation, and live Hyper-V checks.
+
+**Fresh deployments:** Host setup automatically writes `F:\VMS\Scenarios\LabLauncher.config.json` before downloading the optional launcher files. The deployment's `assignManagedIdentity` setting determines the JSON boolean: `true` uses managed identity; `false` uses interactive Azure sign-in. No manual JSON creation is needed. A configuration write failure stops host setup rather than reporting success. Deployment downloads use this repository's published `main` branch, so publish the updated host setup and launcher files there before testing a fresh deployment.
+
+**Trust and compatibility:** HTA files can execute local code. Open only your trusted copy of [LabLauncher.hta](./scenarios/LabLauncher.hta) and its runner. The launcher has no remote JavaScript and starts only the fixed runner command with an allowlisted scenario and generated run ID. Windows HTML Application Host (`mshta.exe`) and ActiveX must be allowed by your organization's policy; do not bypass policy restrictions. If blocked, use the documented PowerShell commands instead. The hidden-runner/native-dialog workflow still needs live Windows validation.
+
+### Install on an existing host
+
+Copy the three scenario scripts, [Invoke-LabScenario.ps1](./scenarios/Invoke-LabScenario.ps1), [LabLauncher.hta](./scenarios/LabLauncher.hta), [LabLauncher.ico](./scenarios/LabLauncher.ico), and [LabBanner.png](./scenarios/LabBanner.png) into `F:\VMS\Scenarios`. When upgrading the launcher, replace the HTA and runner together after any active build finishes, then reopen it; keep its existing configuration. For a first manual installation, create the identity configuration in Windows PowerShell:
+
+```powershell
+# Use $false if this host was deployed without the scenario's managed identity.
+@{ useManagedIdentity = $true } | ConvertTo-Json |
+    Set-Content -LiteralPath 'F:\VMS\Scenarios\LabLauncher.config.json' -Encoding ASCII
+```
+
+Open `F:\VMS\Scenarios\LabLauncher.hta` with **Microsoft HTML Application Host**. New deployments install the launcher desktop entry automatically; rerunning host setup replaces the old scenario shortcuts after successfully installing the launcher.
+
+For an existing desktop shortcut, open **Properties > Change Icon > Browse** and choose `F:\VMS\Scenarios\LabLauncher.ico`. The HTA uses the same icon for its window. The icon of the `.hta` file itself in File Explorer is controlled by Windows file associations; use the desktop shortcut for the custom icon.
+
+**Arc button disabled:** The launcher reports the exact missing script or executable below the button. Check that `F:\VMS\Scenarios\Deploy-ArcScenario.ps1` and 64-bit PowerShell 7 are installed. The launcher uses the native Program Files directory even when started by a 32-bit HTA host. If necessary, install PowerShell 7 on the host from [Microsoft's installation instructions](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell-on-windows), then close and reopen the launcher.
+
 ## Optional Active Directory lab
 
-The [AD scenario](./scenarios/Deploy-ADScenario.ps1) creates a `corp.lab.internal` domain with one domain controller, two member servers by default, sample users, a group, OUs, and a Group Policy. It builds a reusable base disk from the evaluation ISO and uses differencing disks for the guests. Up to four member servers are supported.
+The [AD scenario](./scenarios/Deploy-ADScenario.ps1) creates a small Windows domain inside the host:
 
-On the host, open **Deploy AD Lab** on the public desktop, approve the elevation prompt, and enter a lab password. The scenario runs only when started manually. Allow about 20 minutes when the base disk already exists; the first run also needs time to build it. Plan for about 12 GB of guest RAM with two members, plus memory for the host. Temporary credential and Active Directory Web Services errors in the waiting messages can be normal while guests start.
+| Item | Default |
+| --- | --- |
+| Domain | `corp.lab.internal` |
+| Domain controller | `LAB-DC01` at `172.16.0.5` |
+| Domain-joined servers | `LAB-SRV01` and `LAB-SRV02` |
+| Domain administrator | `CORP\Administrator` |
+| Sample objects | Three users, a group, OUs, and a Group Policy |
 
-The scenario changes DNS for the shared DHCP scope, so other DHCP clients also use the lab domain controller after renewing their leases. It reuses an existing `LAB-DC01` and refuses to create member VMs with names that already exist; do not use these names for unrelated VMs.
+### Create the AD lab
 
-The password is used for the domain administrator, local administrator, and sample users. The scenario temporarily writes it in plaintext to each guest's unattended setup file; if setup fails before cleanup, remove that file from the affected guest or its disk. Use a disposable password and an isolated lab.
+**Before running:** The scenario changes DNS for the shared DHCP scope, so other DHCP clients also use the lab domain controller after renewing their leases. It reuses an existing `LAB-DC01` and refuses to create member VMs with names that already exist; do not use these names for unrelated VMs.
+
+New guests automatically sign in once as their local Administrator. The script attempts to disable automatic sign-in, remove its stored password and delete the unattended setup file before domain promotion or joining. The password is temporarily stored in plaintext in setup and automatic-sign-in settings; an interrupted or failed setup can leave it behind, and the automatic session may remain open until the guest restarts. Inspect and clean up affected guests if setup fails. Use a disposable password and an isolated lab.
+
+1. Finish the host deployment and connect to the host with Remote Desktop.
+2. Open **Azure Hyper-V Lab** on the host desktop, select **Run AD lab**, configure the domain and member count, then select **Start build** and approve elevation.
+3. Enter a disposable lab password in the Windows credential dialog. It is used for the domain administrator, the guests' local administrators, and the sample users.
+4. Leave the launcher open and follow its live log while the script creates the VMs, configures the domain, and joins the servers. The first run builds a reusable base disk from the ISO and can take longer; allow about 20 minutes when the base disk already exists. Temporary credential and Active Directory Web Services errors in the waiting messages can be normal while guests start.
+5. When the launcher reports **Build completed**, open **Hyper-V Manager** on the host. Select a guest and choose **Connect** to open its console. Sign in with `CORP\Administrator` and the lab password (use your chosen NetBIOS domain if customized).
+
+The progress percentage reflects completed stages, not elapsed time; individual stages can take different amounts of time. Plan for about 12 GB of guest RAM with the default two members, plus memory for the host. The script configures new guests to shut down with the host and start again, with members delayed to give the domain controller time to start. Automatic sign-in for newly created AD guests has not yet been verified on a real host.
+
+### Choose the number of member servers
+
+The launcher defaults to two member servers; select one to four in its setup form before starting. For direct command-line use, open **Windows PowerShell** as administrator on the host and run, for example:
+
+```powershell
+& 'F:\VMS\Scenarios\Deploy-ADScenario.ps1' -MemberCount 3
+```
+
+Enter the lab password when prompted. Choose this before creating the member VMs: the script stops if any requested member VM already exists.
 
 ### Remove the AD lab
 
-Run the following on the host in an elevated Windows PowerShell window. This permanently deletes the named VMs and their differencing disks, but keeps the base disk. It also removes scope-level DNS options 6 and 15, including any pre-existing custom values; DHCP clients must renew their leases to pick up the server-level settings.
+If you created the IIS and SQL lab, [remove it first](#remove-the-iis-and-sql-lab). If you connected the guests to Azure Arc, [disconnect them first](#disconnect-the-arc-lab). Then open **Windows PowerShell** as administrator on the host and run the following.
+
+**This permanently deletes** the named VMs and their differencing disks, but keeps the base disk. It also removes scope-level DNS options 6 and 15, including any pre-existing custom values; DHCP clients must renew their leases to pick up the server-level settings. Review the VM names and disk paths before running it.
 
 ```powershell
 foreach ($vm in 'LAB-DC01', 'LAB-SRV01', 'LAB-SRV02', 'LAB-SRV03', 'LAB-SRV04') {
@@ -109,27 +183,141 @@ Remove-DhcpServerv4OptionValue -ScopeId 172.16.0.0 -OptionId 6, 15
 
 The scope-option removal and restarting the completed lab after all guests are shut down have not yet been verified on a real host.
 
+## Optional IIS and SQL Express lab
+
+The [IIS and SQL scenario](./scenarios/Deploy-WebSqlScenario.ps1) adds two new domain-joined VMs to the existing AD lab:
+
+| VM | Role |
+| --- | --- |
+| `LAB-WEB01` | IIS and a sample notes application on TCP port 8080 |
+| `LAB-SQL01` | SQL Server Express and the application's database on TCP port 1433 |
+
+The application lets you add and view notes. It connects to SQL using the web VM's domain computer account; no SQL password is stored in the application. This is a disposable lab example, not a production application. The site allows anonymous access and uses HTTP, not HTTPS; SQL connections are not configured to require encryption. Firewall rules allow access from the `172.16.0.0/24` lab subnet, and the scenario does not publish the site to the internet. Use only a trusted, isolated lab and do not enter sensitive data.
+
+The app has a responsive card layout, keyboard focus indicators, and an empty-state message. Styling is included in the page, with no external font or stylesheet downloads.
+
+### Create the IIS and SQL lab
+
+1. Complete the [AD lab](#create-the-ad-lab), and make sure `LAB-DC01` is running. The scenario uses its domain and the existing base disk.
+2. Ensure `LAB-WEB01` and `LAB-SQL01`, and disks with those names in `F:\VMS\Disks`, do not already exist. The script refuses to overwrite them.
+3. Allow for two additional guests with up to 4 GB of memory each. The default AD lab and these two guests can use up to 20 GB combined, plus host memory.
+4. Open **Azure Hyper-V Lab** on the host desktop, select **Run IIS + SQL lab**, confirm the existing domain names in the setup form, select **Start build**, and approve elevation. Enter the AD lab's administrator password in the Windows credential dialog; it also becomes the new guests' initial local administrator password.
+5. Running the scenario accepts the [SQL Server license terms](https://aka.ms/useterms) and [privacy notice](https://learn.microsoft.com/sql/sql-server/sql-server-privacy). The script downloads and installs SQL Server Express, creates both VMs, and configures IIS and the database. Leave the launcher open and follow its live log; installation and downloads can take time.
+6. When the launcher reports **Build completed**, open the `http://...:8080/` address shown in its log in a browser on the Hyper-V host. Add a note and refresh the page to see it again. The automated setup also creates a test note to check that the application can write to and read from SQL.
+
+The progress percentage reflects completed stages, not elapsed time; SQL downloads and installation can take several minutes. If the script repeatedly reports invalid credentials while a new guest is starting, open that guest's console in Hyper-V Manager. Complete any Windows setup prompts and, if a sign-in screen is available, sign in as `.\Administrator` with the lab password while the script continues to retry. Invalid credentials can also indicate an incorrect password. Domain joining triggers a restart; the warning that changes take effect after restarting is expected.
+
+To run without the launcher, copy the scenario script from this repository to `F:\VMS\Scenarios`, open **Windows PowerShell** as administrator, and run:
+
+```powershell
+& 'F:\VMS\Scenarios\Deploy-WebSqlScenario.ps1'
+```
+
+The script uses the default `corp.lab.internal` domain and `CORP` NetBIOS name. For a differently named AD lab, pass `-DomainName` and `-NetBiosName`. It requires the domain Administrator password and uses it for the new guests' local Administrator accounts.
+
+Each new guest is configured to sign in automatically as its local Administrator for initial setup. The script attempts to disable automatic sign-in, remove its stored password and delete the unattended setup file before joining the domain. The password is temporarily stored in plaintext in setup and automatic-sign-in settings; an interrupted or failed setup can leave it behind, and the automatic session may remain open until the guest restarts. Inspect and clean up affected guests if setup fails. Use a disposable password and an isolated lab.
+
+The script stops rather than reusing existing VMs or disks, so a failed run can leave partially configured resources that require inspection before retrying. It does not delete the AD lab or its shared base disk. SQL Express installation, guest provisioning, and the end-to-end app have not yet been verified on a real Windows host.
+
+### Update the app on an existing lab
+
+Copy the updated [scenario script](./scenarios/Deploy-WebSqlScenario.ps1) to `F:\VMS\Scenarios` on the host. Do not rerun the deployment to update the UI. Instead, run the following in elevated Windows PowerShell on the host and enter `CORP\Administrator` credentials (or your domain's administrator). This replaces only the app page and preserves the database and existing notes:
+
+```powershell
+$tokens = $null
+$parseErrors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile(
+    'F:\VMS\Scenarios\Deploy-WebSqlScenario.ps1', [ref]$tokens, [ref]$parseErrors)
+if ($parseErrors.Count) { throw 'The scenario script contains syntax errors.' }
+$assignment = $ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+        $node.Left.Extent.Text -eq '$app'
+}, $true)
+if (-not $assignment -or
+    $assignment.Right.Expression -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) {
+    throw 'The app page was not found in the scenario script.'
+}
+$app = $assignment.Right.Expression.Value
+$credential = Get-Credential -UserName 'CORP\Administrator' -Message 'Lab domain administrator'
+Invoke-Command -VMName 'LAB-WEB01' -Credential $credential -ScriptBlock {
+    Set-Content -LiteralPath 'C:\inetpub\HyperVLabApp\Default.aspx' -Value $using:app -Encoding UTF8 -ErrorAction Stop
+}
+```
+
+Refresh the app in your browser. The update command and new ASP.NET layout still need verification on a Windows host.
+
+### Remove the IIS and SQL lab
+
+If these VMs are connected to Arc, disconnect them first using `-Remove -VMName 'LAB-WEB01','LAB-SQL01'`. Back up anything you need: the following permanently deletes both VMs and their disks, including the SQL database. It leaves the AD lab and base disk intact. Review the names and paths before running it in elevated Windows PowerShell on the host.
+
+```powershell
+foreach ($vm in 'LAB-WEB01', 'LAB-SQL01') {
+    $guest = Get-VM -Name $vm -ErrorAction SilentlyContinue
+    if ($guest) {
+        if ($guest.State -ne 'Off') { Stop-VM -Name $vm -TurnOff -Force }
+        Remove-VM -Name $vm -Force
+    }
+    $disk = "F:\VMS\Disks\$vm.vhdx"
+    if (Test-Path -LiteralPath $disk) { Remove-Item -LiteralPath $disk -Force }
+}
+```
+
+Computer accounts and DNS records in the domain may remain and should be reviewed separately. Remove this lab before removing its domain controller.
+
 ## Optional Azure Arc lab
 
-The [Arc scenario](./scenarios/Deploy-ArcScenario.ps1) connects running nested `LAB-SRV*` guests to Azure Arc in the host's resource group and region. Create the AD lab first, or specify other Windows guests with `-VMName`. The domain controller is excluded unless explicitly named.
+The [Arc scenario](./scenarios/Deploy-ArcScenario.ps1) connects nested Windows servers to Azure Arc so you can see and manage them in Azure. By default, it selects running `LAB-SRV*` guests and places their Arc resources in the host's resource group and region. It does not select the domain controller unless you explicitly name it.
 
-Before using Arc, register these providers once per subscription with an account authorized to register resource providers:
+### Before connecting
+
+1. Create the AD lab above, or prepare your own Windows Server guests. Start the guests you want to connect and make sure they can access the internet.
+2. Have the guests' local Administrator password ready. The script uses the same password for every selected guest.
+3. Register the following providers once per subscription. For example, in **Azure Cloud Shell (Bash)**, select the host's subscription and run these commands with an account authorized to register providers:
 
 ```sh
+az account set --subscription "<subscription-id>"
+
 for p in Microsoft.HybridCompute Microsoft.GuestConfiguration Microsoft.HybridConnectivity Microsoft.Monitor Microsoft.Insights; do
   az provider register --namespace "$p" --wait
 done
 ```
 
-On the host, open **Connect Lab to Azure Arc**, approve elevation, enter the guests' local Administrator password, and confirm the displayed subscription and servers. The shortcut enables monitoring and uses the managed identity when configured; otherwise, it prompts for Azure sign-in. Newly assigned roles can take up to 10 minutes to propagate. The guest agent receives a short-lived access token on its command line, which local administrators may be able to inspect while it runs.
+### Connect the servers
+
+1. Connect to the Hyper-V host with Remote Desktop.
+2. Open **Azure Hyper-V Lab** on the host desktop, select **Run Arc lab**, select **Start build**, and approve elevation.
+3. Enter the guests' local Administrator password in the Windows credential dialog. If prompted, sign in to Azure with an account that has the required access to the resource group.
+4. Check the subscription, resource group, and server names shown in the launcher's live log. When its confirmation appears, enter `yes` in the response box and select **Send response** to continue.
+5. Wait for **Build completed**. In the Azure portal, open **Azure Arc > Machines** and look for the connected servers. Metrics can take several minutes to appear.
+
+The launcher enables monitoring and uses the host's managed identity when configured; otherwise, it prompts for Azure sign-in. Newly assigned roles can take up to 10 minutes to propagate. The guest agent receives a short-lived access token on its command line, which local administrators may be able to inspect while it runs.
 
 The monitoring option creates an Azure Monitor workspace and data collection rule and installs Azure Monitor Agent. Basic Azure Arc connectivity is free; Microsoft lists the [10 default OpenTelemetry metrics](https://learn.microsoft.com/en-us/azure/azure-monitor/vm/metrics-opentelemetry-guest-modify) as free to collect. Other services, additional metrics, logs, storage, and queries may incur charges; check [Azure Monitor pricing](https://azure.microsoft.com/pricing/details/monitor/) and the pricing for any enabled services.
 
-To disconnect, start an elevated PowerShell 7 window and run the following before deleting or rebuilding the nested VMs. Omit `-UseManagedIdentity` for interactive sign-in. All selected guests must be running; `-VMName` limits removal to named guests and keeps the shared monitoring resources.
+### Connect a specific server without monitoring
+
+To select a guest manually, open **PowerShell 7** as administrator on the host and run:
+
+```powershell
+& 'F:\VMS\Scenarios\Deploy-ArcScenario.ps1' -VMName 'LAB-SRV01' -UseManagedIdentity
+```
+
+Enter its local Administrator password and confirm the displayed details. This example does not enable monitoring. Omit `-UseManagedIdentity` to sign in interactively; add `-EnableMonitoring` if you want monitoring.
+
+### Disconnect the Arc lab
+
+Disconnect before deleting or rebuilding the nested VMs:
+
+1. Start all selected guests.
+2. Open **PowerShell 7** as administrator on the host.
+3. Run the following command, enter the guests' local Administrator password, review the server list, and type `yes` to confirm:
 
 ```powershell
 & 'F:\VMS\Scenarios\Deploy-ArcScenario.ps1' -Remove -UseManagedIdentity
 ```
+
+Omit `-UseManagedIdentity` for interactive sign-in. To disconnect only specific guests, add `-VMName 'LAB-SRV01'`; this keeps the shared monitoring resources.
 
 Removal checks the host ownership tag on Arc servers, extensions, the workspace, and the rule. Associations cannot be tagged, so it checks their name and referenced rule instead. It refuses to disconnect a server with unrelated extensions or monitoring associations. It does not delete the resource group; deleting the entire resource group also deletes its Arc resources. Resources without the host ownership tag must be reviewed manually. If an existing Arc record conflicts with a guest that is not connected to it, review the record and its associated resources before removing it manually. Arc monitoring, removal, both-server onboarding, and the final interactive sign-in flow have not yet been verified on a real lab deployment.
 
@@ -140,6 +328,7 @@ The scenario follows the approach used by [Azure Arc Jumpstart ArcBox](https://g
 - **Deployment cannot allocate the VM:** Check the selected region, subscription restrictions, available capacity, and vCPU quota. Try another supported size or region if necessary.
 - **An extension fails:** Inspect the VM's extension status and logs in the Azure portal. Resolve the reported error before retrying. The Custom Script Extension has a 90-minute execution limit; see [Microsoft's troubleshooting guidance](https://learn.microsoft.com/en-us/azure/virtual-machines/extensions/custom-script-windows).
 - **Retrying host setup:** Change the extension's `timestamp` setting to trigger a rerun. A software installer may require a reboot first. The script refuses to initialize disks if it finds more than one RAW disk or an unexpected `F:` volume; inspect the disks before taking further action.
+- **Launcher fails with `Replace` / `The path is empty`:** Replace `F:\VMS\Scenarios\Invoke-LabScenario.ps1` with the current [runner](./scenarios/Invoke-LabScenario.ps1), reopen the launcher, and start a new build after the failed runner has exited. Older copies passed an empty backup path to the status-file replacement API. Keep the launcher configuration; no host redeployment is needed.
 - **Nested guests have no connectivity:** Check the `Nat-Switch` virtual switch, the NAT configuration, DHCP service, and guest network settings.
 
 The [DSC extension is scheduled for retirement on March 31, 2028](https://learn.microsoft.com/en-us/azure/virtual-machines/extensions/dsc-overview). Plan to replace it before that date.

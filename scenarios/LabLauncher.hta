@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta http-equiv="X-UA-Compatible" content="IE=9" />
+  <meta charset="utf-8" />
+  <title>Azure Hyper-V Lab</title>
+  <HTA:APPLICATION ID="LabLauncher" APPLICATIONNAME="Azure Hyper-V Lab" BORDER="thin"
+    CAPTION="yes" SHOWINTASKBAR="yes" SINGLEINSTANCE="yes" SCROLL="yes" ICON="LabLauncher.ico" />
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f2f5fa; color: #18304b; font: 15px/1.6 "Segoe UI", Arial, sans-serif; }
+    .header { background: #102a43; color: white; padding: 22px 36px; }
+    .brand { font-size: 20px; font-weight: 600; }
+    .brand-mark { display: inline-block; background: #0078d4; padding: 3px 10px; margin-right: 12px; border-radius: 8px; }
+    .header-note { color: #c7d9ee; font-size: 13px; margin-top: 6px; }
+    main, .main { max-width: 1160px; margin: auto; padding: 30px; }
+    .eyebrow { color: #0067b8; text-transform: uppercase; letter-spacing: 2px; font-size: 12px; font-weight: 700; }
+    h1 { font-size: 34px; margin: 6px 0; line-height: 1.3; }
+    .intro { color: #52657c; margin: 0 0 22px; }
+    .hero { position: relative; background: #e5effa; border: 1px solid #c1d7ed; border-radius: 12px; overflow: hidden; margin-bottom: 24px; }
+    .hero-image { display: block; width: 100%; height: auto; }
+    .hero-copy { position: absolute; top: 28px; left: 28px; width: 36%; }
+    .hero-copy h1 { font-size: 30px; }
+    .hero-copy p { color: #36536f; font-size: 14px; }
+    .hero-tag { display: inline-block; background: #fff; color: #0067b8; border: 1px solid #c1d7ed; padding: 4px 10px; border-radius: 6px; font-size: 12px; }
+    .notice { border-left: 4px solid #0078d4; background: #e5effa; padding: 14px 18px; border-radius: 6px; margin-bottom: 24px; }
+    .cards { width: 100%; border-collapse: separate; border-spacing: 12px 0; table-layout: fixed; }
+    .cards td { vertical-align: top; }
+    .card { padding: 22px; background: #fff; border: 1px solid #dce5ef; border-radius: 12px; }
+    .step { display: inline-block; color: #0067b8; background: #e5effa; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+    h2 { font-size: 22px; margin: 12px 0 6px; }
+    .description { color: #52657c; min-height: 76px; font-size: 14px; }
+    .diagram { background: #f7f9fc; padding: 16px 10px; border: 1px solid #e2e9f2; border-radius: 8px; text-align: center; margin: 18px 0; min-height: 200px; }
+    .node { border: 1px solid #c1d7ed; background: #fff; border-radius: 6px; padding: 8px; margin: 4px; font-size: 12px; }
+    .node strong { display: block; color: #0067b8; font-size: 13px; }
+    .branch { width: 100%; table-layout: fixed; }
+    .arrow { color: #0078d4; font-size: 20px; line-height: 1; }
+    .resource-info { color: #52657c; font-size: 12px; margin-top: 10px; }
+    h3 { font-size: 14px; margin: 20px 0 8px; }
+    ol { padding-left: 20px; font-size: 13px; min-height: 150px; }
+    li { margin-bottom: 8px; }
+    .run { width: 100%; padding: 11px; border: 0; border-radius: 6px; background: #0067b8; color: #fff; font: 600 15px "Segoe UI", Arial, sans-serif; cursor: pointer; }
+    .run:hover { background: #005a9e; }
+    .run:focus { outline: 2px solid #18304b; outline-offset: 2px; }
+    .run:disabled { background: #65788c; cursor: default; }
+    .file-status { color: #52657c; font-size: 12px; min-height: 40px; margin: 10px 0 0; }
+    .warning { border: 1px solid #ead3a0; background: #fff7e6; padding: 16px 20px; border-radius: 8px; margin-top: 24px; font-size: 13px; }
+    #status { padding: 14px 18px; background: #fff; border: 1px solid #dce5ef; border-radius: 8px; margin: 18px 0; }
+    .footer { color: #52657c; font-size: 12px; margin-top: 16px; }
+    .topology { background: #fff; border: 1px solid #dce5ef; border-radius: 12px; padding: 24px; margin-top: 24px; }
+    .topology p { color: #52657c; font-size: 13px; }
+    .forest { background: #f2f7fd; border: 2px dashed #9abddd; border-radius: 10px; padding: 18px; }
+    .boundary-title { color: #0067b8; font-weight: 700; font-size: 14px; margin-bottom: 12px; }
+    .domain { background: #fff; border: 1px solid #c1d7ed; border-radius: 8px; padding: 18px; text-align: center; }
+    .domain .node { padding: 12px; }
+    .dc-node { max-width: 400px; margin: auto; background: #e5effa; }
+    .connector { width: 2px; height: 22px; background: #0078d4; margin: auto; }
+    .join-label { color: #52657c; font-size: 12px; margin: 6px 0; }
+    .topology-members { width: 100%; table-layout: fixed; border-top: 2px solid #0078d4; border-spacing: 0; }
+    .topology-members td { vertical-align: top; }
+    .optional-node { border-style: dashed; background: #f7f9fc; }
+    .directory-info { background: #f7f9fc; border-radius: 6px; padding: 12px; margin-top: 14px; color: #52657c; font-size: 12px; }
+    .build-panel { background: #fff; border: 1px solid #c1d7ed; border-radius: 12px; padding: 24px; margin-bottom: 24px; display: none; }
+    .field { display: inline-block; vertical-align: top; margin: 0 16px 16px 0; max-width: 100%; }
+    .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    .field input, .field select { width: 240px; max-width: 100%; padding: 8px; border: 1px solid #9abddd; border-radius: 4px; font: 14px "Segoe UI", Arial, sans-serif; }
+    .build-actions .run { width: auto; padding: 10px 22px; margin-right: 10px; }
+    .secondary { background: #52657c; }
+    .progress-track { background: #e5effa; height: 12px; border-radius: 6px; overflow: hidden; margin: 12px 0; }
+    .progress-fill { height: 12px; background: #0078d4; width: 0; }
+    .progress-indeterminate { width: 100%; background: #65788c; }
+    .build-log { background: #102a43; color: #e0ecf8; font: 12px/1.7 Consolas, monospace; white-space: pre-wrap; word-wrap: break-word; overflow: auto; max-height: 320px; padding: 16px; border-radius: 6px; }
+    .prompt-panel { background: #fff7e6; border: 1px solid #ead3a0; border-radius: 6px; padding: 16px; margin: 16px 0; display: none; }
+    .prompt-text { white-space: pre-wrap; word-wrap: break-word; }
+    @media (max-width: 850px) { .cards, .cards tbody, .cards tr, .cards td { display: block; width: 100%; } .cards td { margin-bottom: 18px; } .description, ol, .diagram { min-height: 0; } .main { padding: 20px; } }
+    @media (max-width: 850px) { .hero-copy { position: static; width: auto; padding: 20px; } .hero-copy h1 { font-size: 28px; } }
+    @media (max-width: 600px) { .topology, .forest, .domain { padding: 12px; } .topology-members, .topology-members tbody, .topology-members tr, .topology-members td { display: block; width: 100%; } .boundary-title { word-wrap: break-word; } }
+  </style>
+  <script type="text/javascript">
+    var root = "F:\\VMS\\Scenarios\\";
+    var selectedScenario = null;
+    var activeRun = null;
+    var pollTimer = null;
+    var currentPrompt = null;
+    var scenarios = {
+      ad: { file: "Deploy-ADScenario.ps1", title: "Active Directory lab", ps7: false },
+      web: { file: "Deploy-WebSqlScenario.ps1", title: "IIS and SQL lab", ps7: false },
+      arc: { file: "Deploy-ArcScenario.ps1", title: "Azure Arc lab", ps7: true }
+    };
+    function setText(id, text) { document.getElementById(id).innerText = text; }
+    function executable(shell, files, scenario) {
+      if (scenario.ps7) {
+        var nativeProgramFiles = shell.ExpandEnvironmentStrings("%ProgramW6432%");
+        if (nativeProgramFiles !== "%ProgramW6432%") { return nativeProgramFiles + "\\PowerShell\\7\\pwsh.exe"; }
+        return shell.ExpandEnvironmentStrings("%ProgramFiles%\\PowerShell\\7\\pwsh.exe");
+      }
+      var nativePowerShell = shell.ExpandEnvironmentStrings("%SystemRoot%\\Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe");
+      if (files.FileExists(nativePowerShell)) { return nativePowerShell; }
+      return shell.ExpandEnvironmentStrings("%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    }
+    function missingRequirement(files, scenario, exe) {
+      if (!files.FileExists(root + scenario.file)) { return "Script missing: " + root + scenario.file + ". Copy it from the repository."; }
+      if (!files.FileExists(root + "Invoke-LabScenario.ps1")) { return "Runner missing: " + root + "Invoke-LabScenario.ps1. Copy it from the repository."; }
+      if (!files.FileExists(exe)) { return "PowerShell missing: " + exe + ". Install " + (scenario.ps7 ? "64-bit PowerShell 7." : "Windows PowerShell."); }
+      return "";
+    }
+    function arcArguments(files) {
+      var configPath = root + "LabLauncher.config.json";
+      if (!files.FileExists(configPath)) { throw new Error("Launcher configuration is missing. Rerun host setup or follow the README installation steps."); }
+      var stream = files.OpenTextFile(configPath, 1);
+      var config;
+      try { config = JSON.parse(stream.ReadAll()); } finally { stream.Close(); }
+      if (typeof config.useManagedIdentity !== "boolean") { throw new Error("Launcher configuration must contain a boolean useManagedIdentity value."); }
+      return " -EnableMonitoring" + (config.useManagedIdentity ? " -UseManagedIdentity" : "");
+    }
+    function initialize() {
+      try {
+        var files = new ActiveXObject("Scripting.FileSystemObject");
+        var shell = new ActiveXObject("WScript.Shell");
+        for (var id in scenarios) {
+          if (!scenarios.hasOwnProperty(id)) { continue; }
+          var scenario = scenarios[id];
+          var missing = missingRequirement(files, scenario, executable(shell, files, scenario));
+          document.getElementById("run-" + id).disabled = !!missing;
+          setText("file-" + id, missing || "Ready. Configure and follow the build inside this launcher.");
+        }
+        setText("status", "Choose a scenario. Setup, progress, logs, and confirmations appear here; passwords use a native Windows credential dialog.");
+      } catch (error) {
+        setText("status", "Cannot initialize the launcher: " + error.message + " Open this trusted local file with Windows HTML Application Host, not a browser.");
+      }
+    }
+    function runScenario(id) {
+      if (!scenarios.hasOwnProperty(id)) { setText("status", "Unknown scenario. Nothing was started."); return; }
+      if (activeRun) { setText("status", "A build is already active. Follow its progress below."); return; }
+      selectedScenario = null;
+      try {
+        var scenario = scenarios[id];
+        var files = new ActiveXObject("Scripting.FileSystemObject");
+        var shell = new ActiveXObject("WScript.Shell");
+        var exe = executable(shell, files, scenario);
+        var missing = missingRequirement(files, scenario, exe);
+        if (missing) { throw new Error(missing); }
+        if (id === "arc") { arcArguments(files); }
+        selectedScenario = id;
+        document.getElementById("build-panel").style.display = "block";
+        document.getElementById("setup-fields").style.display = id === "arc" ? "none" : "block";
+        document.getElementById("member-field").style.display = id === "ad" ? "inline-block" : "none";
+        document.getElementById("build-monitor").style.display = "none";
+        document.getElementById("prompt-panel").style.display = "none";
+        document.getElementById("start-build").disabled = false;
+        document.getElementById("close-setup").disabled = false;
+        setText("build-title", "Configure " + scenario.title);
+        setText("setup-note", id === "arc" ? "Connect existing LAB-SRV guests with monitoring. Review the actual Azure subscription and VM list in the build log before answering its confirmation." : "Use a disposable lab password in the Windows credential dialog. IIS + SQL must use the existing AD domain and password.");
+        document.getElementById("build-panel").scrollIntoView();
+      } catch (error) { setText("status", "Could not prepare the scenario: " + error.message); }
+    }
+    function closeSetup() {
+      if (activeRun) { return; }
+      document.getElementById("build-panel").style.display = "none";
+      selectedScenario = null;
+    }
+    function buildOptions(id) {
+      if (id === "arc") { return {}; }
+      var domain = document.getElementById("domain-name").value.replace(/^\s+|\s+$/g, "");
+      var netbios = document.getElementById("netbios-name").value.replace(/^\s+|\s+$/g, "");
+      var labels = domain.split(".");
+      var validDomain = domain.length <= 253 && labels.length >= 2;
+      for (var index = 0; index < labels.length; index++) {
+        if (labels[index].length > 63 || !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/.test(labels[index])) { validDomain = false; }
+      }
+      if (!validDomain) { throw new Error("Enter a valid DNS domain name, such as corp.lab.internal."); }
+      if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,13}[a-zA-Z0-9])?$/.test(netbios)) { throw new Error("NetBIOS name must contain 1-15 letters or numbers, with hyphens only between them."); }
+      var options = { domainName: domain, netBiosName: netbios };
+      if (id === "ad") {
+        var count = document.getElementById("member-count").value;
+        if (!/^[1-4]$/.test(count)) { throw new Error("Select between one and four AD member servers."); }
+        options.memberCount = Number(count);
+      }
+      return options;
+    }
+    function writeJson(files, path, value) {
+      var stream = files.CreateTextFile(path, true, true);
+      try { stream.Write(JSON.stringify(value)); } finally { stream.Close(); }
+    }
+    function readJson(files, path) {
+      var stream = files.OpenTextFile(path, 1, false, -1);
+      try { return JSON.parse(stream.ReadAll()); } finally { stream.Close(); }
+    }
+    function newRunId() {
+      return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
+        var random = Math.floor(Math.random() * 16);
+        return (c === "x" ? random : (random & 3) | 8).toString(16);
+      });
+    }
+    function setBusy(busy) {
+      document.getElementById("start-build").disabled = busy;
+      document.getElementById("close-setup").disabled = busy;
+      document.getElementById("domain-name").disabled = busy;
+      document.getElementById("netbios-name").disabled = busy;
+      document.getElementById("member-count").disabled = busy;
+      for (var id in scenarios) {
+        if (scenarios.hasOwnProperty(id)) { document.getElementById("run-" + id).disabled = busy; }
+      }
+      if (!busy) { initialize(); }
+    }
+    function startBuild() {
+      if (activeRun || !selectedScenario) { return; }
+      try {
+        var options = buildOptions(selectedScenario);
+        var files = new ActiveXObject("Scripting.FileSystemObject");
+        var shell = new ActiveXObject("WScript.Shell");
+        var scenario = scenarios[selectedScenario];
+        var exe = executable(shell, files, scenario);
+        var missing = missingRequirement(files, scenario, exe);
+        if (missing) { throw new Error(missing); }
+        if (selectedScenario === "arc") { arcArguments(files); }
+        if (!confirm("Start " + scenario.title + "?\n\nApprove Windows elevation and enter the lab password in the native credential dialog. Builds change VMs and may incur Azure costs. Running IIS + SQL accepts its license and privacy terms.")) {
+          setText("status", "Cancelled. No scenario was started."); return;
+        }
+        var runs = root + "Runs";
+        if (!files.FolderExists(runs)) { files.CreateFolder(runs); }
+        var runId = newRunId();
+        var directory = runs + "\\" + runId;
+        if (files.FolderExists(directory)) { throw new Error("Run ID collision. Retry the build."); }
+        files.CreateFolder(directory);
+        writeJson(files, directory + "\\request.json", options);
+        var arguments = '-NoProfile -WindowStyle Hidden -File "' + root + 'Invoke-LabScenario.ps1" -Scenario ' + selectedScenario + ' -RunId ' + runId;
+        new ActiveXObject("Shell.Application").ShellExecute(exe, arguments, root, "runas", 0);
+        activeRun = { directory: directory, started: new Date().getTime(), readFailures: 0 };
+        currentPrompt = null;
+        setBusy(true);
+        document.getElementById("build-monitor").style.display = "block";
+        document.getElementById("prompt-panel").style.display = "none";
+        setText("build-title", scenario.title + " build");
+        setText("build-stage", "Starting. Complete the Windows elevation and credential dialogs.");
+        setText("build-percent", "Waiting for runner");
+        document.getElementById("build-progress").className = "progress-fill progress-indeterminate";
+        document.getElementById("build-progress").style.width = "100%";
+        setText("build-log", "");
+        pollTimer = setInterval(pollBuild, 1000);
+        setText("status", "Build launch requested. Follow its progress here. No PowerShell console is required.");
+      } catch (error) { setText("status", "Could not start the build: " + error.message); }
+    }
+    function pollBuild() {
+      if (!activeRun) { return; }
+      try {
+        var files = new ActiveXObject("Scripting.FileSystemObject");
+        var path = activeRun.directory + "\\status.json";
+        var failurePath = activeRun.directory + "\\failure.json";
+        if (files.FileExists(failurePath)) { path = failurePath; }
+        if (!files.FileExists(path)) {
+          if (new Date().getTime() - activeRun.started > 120000) {
+            setText("status", "No runner status received after two minutes. Elevation may have been declined or startup blocked. Do not start another build until you check the host. Run folder: " + activeRun.directory);
+          }
+          return;
+        }
+        var state = readJson(files, path);
+        if (typeof state.status !== "string" || !/^(starting|running|waiting|completed|failed|cancelled)$/.test(state.status) ||
+            typeof state.message !== "string" || typeof state.activity !== "string" ||
+            typeof state.percent !== "number" || !isFinite(state.percent) || Math.floor(state.percent) !== state.percent || state.percent < -1 || state.percent > 100 ||
+            Object.prototype.toString.call(state.logs) !== "[object Array]") {
+          throw new Error("Runner returned an invalid status record.");
+        }
+        for (var index = 0; index < state.logs.length; index++) {
+          if (typeof state.logs[index] !== "string") { throw new Error("Runner returned an invalid log entry."); }
+        }
+        activeRun.readFailures = 0;
+        setText("status", "Build " + state.status + ". " + state.message);
+        if (typeof state.updatedAt === "string" && !/^(completed|failed|cancelled)$/.test(state.status)) {
+          var updated = Date.parse(state.updatedAt);
+          if (isFinite(updated) && new Date().getTime() - updated > 120000) {
+            setText("status", "Runner status is over two minutes old. Check any open credential/sign-in dialogs and the host; the build may still be running. Do not start another build.");
+          }
+        }
+        setText("build-stage", state.status + " - " + state.activity + ": " + state.message);
+        var fill = document.getElementById("build-progress");
+        fill.className = state.percent < 0 ? "progress-fill progress-indeterminate" : "progress-fill";
+        fill.style.width = state.percent < 0 ? "100%" : state.percent + "%";
+        setText("build-percent", state.percent < 0 ? "Working - no percentage available" : state.percent + "% of stages complete");
+        setText("build-log", state.logs.join("\r\n"));
+        var log = document.getElementById("build-log");
+        log.scrollTop = log.scrollHeight;
+        if (state.prompt && (!currentPrompt || currentPrompt.id !== state.prompt.id)) {
+          if (typeof state.prompt.id !== "string" || typeof state.prompt.text !== "string") { throw new Error("Runner returned an invalid prompt."); }
+          currentPrompt = state.prompt;
+          setText("prompt-text", state.prompt.text);
+          document.getElementById("prompt-value").value = "";
+          document.getElementById("send-response").disabled = false;
+          document.getElementById("prompt-panel").style.display = "block";
+        } else if (!state.prompt) {
+          currentPrompt = null;
+          document.getElementById("prompt-panel").style.display = "none";
+        }
+        if (/^(completed|failed|cancelled)$/.test(state.status)) {
+          var folder = activeRun.directory;
+          clearInterval(pollTimer);
+          pollTimer = null;
+          activeRun = null;
+          currentPrompt = null;
+          document.getElementById("prompt-panel").style.display = "none";
+          setBusy(false);
+          setText("status", "Build " + state.status + ". " + state.message + " Logs: " + folder);
+        }
+      } catch (error) {
+        activeRun.readFailures++;
+        if (activeRun.readFailures >= 3) {
+          setText("status", "Cannot read build progress: " + error.message + " The build may still be running; do not restart it. Retrying.");
+        }
+      }
+    }
+    function sendResponse() {
+      if (!activeRun || !currentPrompt) { return; }
+      try {
+        var value = document.getElementById("prompt-value").value;
+        if (value.length > 1024) { throw new Error("Response is too long (maximum 1024 characters)."); }
+        var files = new ActiveXObject("Scripting.FileSystemObject");
+        writeJson(files, activeRun.directory + "\\response.json", { id: currentPrompt.id, value: value });
+        document.getElementById("send-response").disabled = true;
+        setText("status", "Response sent. Waiting for the build to continue.");
+      } catch (error) { setText("status", "Could not send the response: " + error.message); }
+    }
+  </script>
+</head>
+<body onload="initialize()">
+  <div class="header">
+    <div class="brand"><span class="brand-mark">HV</span>Azure Hyper-V Lab</div>
+    <div class="header-note">Your local lab control center &middot; Guided setup &middot; Nested Windows VMs</div>
+  </div>
+  <div class="main">
+    <div class="hero">
+      <img class="hero-image" src="LabBanner.png" alt="Illustration of a nested Hyper-V platform connected to guest servers, a web database application, and a cloud." />
+      <div class="hero-copy">
+        <div class="eyebrow">Build &middot; Explore &middot; Learn</div>
+        <h1>Your cloud.<br />Your lab.<br />Your next experiment.</h1>
+        <p>One Hyper-V host. A connected world of Windows servers.</p>
+        <span class="hero-tag">AD DS &middot; IIS + SQL &middot; Azure Arc</span>
+      </div>
+    </div>
+    <p class="intro">Start with Active Directory, add a two-tier application, then explore Azure Arc.<br />
+      The Azure host and guests created by these scenarios run Windows Server 2025 Datacenter with Desktop Experience. Nested guests use the evaluation image.</p>
+    <div class="notice"><strong>Before you begin:</strong> Finish host setup, use a disposable lab password, and check available memory. Builds run in a hidden elevated runner; enter passwords only in the native Windows credential dialog, never in this page. Azure sign-in may open a separate system window.</div>
+    <div id="status" role="status" aria-live="polite">Initializing the local launcher...</div>
+    <div id="build-panel" class="build-panel">
+      <div class="eyebrow">Guided build</div><h2 id="build-title">Configure your scenario</h2>
+      <p id="setup-note" class="intro"></p>
+      <div id="setup-fields">
+        <div class="field"><label for="domain-name">DNS domain</label><input id="domain-name" value="corp.lab.internal" maxlength="253" /></div>
+        <div class="field"><label for="netbios-name">NetBIOS domain</label><input id="netbios-name" value="CORP" maxlength="15" /></div>
+        <div id="member-field" class="field"><label for="member-count">AD member servers</label><select id="member-count"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></div>
+      </div>
+      <div class="build-actions"><button id="start-build" class="run" onclick="startBuild()">Start build</button><button id="close-setup" class="run secondary" onclick="closeSetup()">Close setup</button></div>
+      <div id="build-monitor" style="display:none">
+        <h3 id="build-stage" role="status" aria-live="polite">Waiting</h3>
+        <div class="progress-track"><div id="build-progress" class="progress-fill"></div></div>
+        <p id="build-percent" class="resource-info"></p>
+        <div id="prompt-panel" class="prompt-panel">
+          <strong>Build needs your confirmation</strong><p id="prompt-text" class="prompt-text"></p>
+          <div class="field"><label for="prompt-value">Response (no passwords)</label><input id="prompt-value" maxlength="1024" /></div>
+          <button id="send-response" class="run" onclick="sendResponse()">Send response</button>
+        </div>
+        <h3>Live build log</h3><pre id="build-log" class="build-log"></pre>
+        <p class="resource-info">Progress counts completed stages, not elapsed time. Closing this launcher does not stop the build. Do not close it while the build is waiting for a response.</p>
+      </div>
+    </div>
+    <table class="cards" role="presentation"><tr>
+      <td><div class="card">
+        <span class="step">01 &middot; FOUNDATION</span><h2>Active Directory</h2>
+        <p class="description">Create a domain controller and two member servers, with sample users and Group Policy.</p>
+        <div class="diagram" role="img" aria-label="One domain controller connected to two member servers">
+          <div class="node"><strong>LAB-DC01</strong>DNS + Active Directory<br />172.16.0.5</div>
+          <div class="arrow">&darr;</div>
+          <table class="branch" role="presentation"><tr><td><div class="node"><strong>LAB-SRV01</strong>Member server</div></td><td><div class="node"><strong>LAB-SRV02</strong>Member server</div></td></tr></table>
+          <div class="resource-info">3 guests &middot; up to 12 GB RAM<br />corp.lab.internal &middot; shared base disk</div>
+        </div>
+        <h3>Your guided steps</h3><ol>
+          <li>Ensure the host ISO and Nat-Switch are ready.</li>
+          <li>Select Run, configure the domain, and start the build. Enter a disposable password in the Windows dialog.</li>
+          <li>Wait for Done; open a guest in Hyper-V Manager.</li>
+          <li>Sign in as CORP\Administrator with your lab password.</li>
+        </ol>
+        <button id="run-ad" class="run" disabled onclick="runScenario('ad')">Run AD lab</button><p id="file-ad" class="file-status">Checking local files...</p>
+      </div></td>
+      <td><div class="card">
+        <span class="step">02 &middot; APPLICATION</span><h2>IIS + SQL Express</h2>
+        <p class="description">Add two new domain-joined servers and a notes app backed by a real SQL database.</p>
+        <div class="diagram" role="img" aria-label="Browser connects to IIS on port 8080, and IIS connects to SQL Express on port 1433">
+          <div class="node"><strong>LAB-WEB01</strong>IIS notes app &middot; HTTP 8080</div>
+          <div class="arrow">&darr;</div>
+          <div class="node"><strong>LAB-SQL01</strong>SQL Express &middot; TCP 1433</div>
+          <div class="resource-info">2 additional guests &middot; up to 8 GB RAM<br />Internal lab access &middot; requires AD lab</div>
+        </div>
+        <h3>Your guided steps</h3><ol>
+          <li>Complete the AD lab and start LAB-DC01.</li>
+          <li>Ensure LAB-WEB01 and LAB-SQL01 do not exist.</li>
+          <li>Select Run; start the build and enter the AD lab password in the Windows dialog.</li>
+          <li>Open the displayed app URL from the host and add a note.</li>
+        </ol>
+        <button id="run-web" class="run" disabled onclick="runScenario('web')">Run IIS + SQL lab</button><p id="file-web" class="file-status">Checking local files...</p>
+      </div></td>
+      <td><div class="card">
+        <span class="step">03 &middot; HYBRID</span><h2>Azure Arc</h2>
+        <p class="description">Connect existing running member servers to Azure and enable guest monitoring.</p>
+        <div class="diagram" role="img" aria-label="Existing member servers connect to Azure Arc machines and an Azure Monitor workspace and data collection rule">
+          <div class="node"><strong>Running LAB-SRV* guests</strong>Existing VMs &middot; no new guests</div>
+          <div class="arrow">&darr;</div>
+          <div class="node"><strong>Azure Arc + Monitor</strong>Machines, workspace, collection rule</div>
+          <div class="resource-info">Host resource group &middot; monitoring enabled<br />Managed identity or interactive sign-in</div>
+        </div>
+        <h3>Your guided steps</h3><ol>
+          <li>Register Azure providers as described in the README.</li>
+          <li>Start LAB-SRV guests; allow internet access.</li>
+          <li>Select Run; start the build and enter their local Administrator password in the Windows dialog.</li>
+          <li>Review subscription and guests in the live log; respond yes here. Check Azure Arc &gt; Machines.</li>
+        </ol>
+        <button id="run-arc" class="run" disabled onclick="runScenario('arc')">Run Arc lab</button><p id="file-arc" class="file-status">Checking local files...</p>
+      </div></td>
+    </tr></table>
+    <div class="topology">
+      <div class="eyebrow">Inside the foundation lab</div>
+      <h2>Active Directory forest &amp; domain topology</h2>
+      <p>One forest, one root domain, and one domain controller. This is the default logical topology, not a live status view.</p>
+      <div class="forest" role="img" aria-label="The corp.lab.internal forest contains the root domain corp.lab.internal, NetBIOS CORP. LAB-DC01 at 172.16.0.5 provides Active Directory and DNS for LAB-SRV01 and LAB-SRV02. Optional LAB-WEB01 and LAB-SQL01 join the same domain when the IIS and SQL scenario runs.">
+        <div class="boundary-title">FOREST &middot; corp.lab.internal</div>
+        <div class="domain">
+          <div class="boundary-title">ROOT DOMAIN &middot; corp.lab.internal &middot; NetBIOS: CORP</div>
+          <div class="node dc-node"><strong>LAB-DC01 &middot; Domain controller</strong>Active Directory Domain Services + DNS<br />172.16.0.5</div>
+          <div class="connector"></div>
+          <div class="join-label">Domain membership &amp; DNS</div>
+          <table class="topology-members" role="presentation"><tr>
+            <td><div class="connector"></div><div class="node"><strong>LAB-SRV01</strong>AD lab member server</div></td>
+            <td><div class="connector"></div><div class="node"><strong>LAB-SRV02</strong>AD lab member server</div></td>
+            <td><div class="connector"></div><div class="node optional-node"><strong>LAB-WEB01 + LAB-SQL01</strong>Optional IIS + SQL scenario<br />Members of the same domain</div></td>
+          </tr></table>
+          <div class="directory-info"><strong>Sample directory structure:</strong> Lab OU &rarr; Users, Groups, Servers OUs<br />AD lab members move into the Servers OU, where the sample Group Policy is linked.</div>
+        </div>
+      </div>
+      <p>All guests share Nat-Switch on 172.16.0.0/24; the host provides NAT at 172.16.0.1. Solid nodes belong to the default AD lab; the dashed node is added only by the IIS + SQL scenario. Extra AD members and custom domain names are not reflected here.</p>
+    </div>
+    <div class="warning"><strong>Disposable lab only.</strong> New AD and IIS/SQL guests use temporary automatic sign-in with plaintext setup credentials. Failed setup requires cleanup. Running the IIS/SQL scenario accepts SQL Server license and privacy terms. The app is anonymous HTTP, not production-ready. Azure resources may incur charges. Disconnect Arc before deleting guests; see the README for removal steps.</div>
+    <p class="footer">Files: F:\VMS\Scenarios &middot; Network: 172.16.0.0/24 &middot; Diagrams show default resources, not live deployment state.</p>
+  </div>
+</body>
+</html>

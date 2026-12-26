@@ -127,34 +127,24 @@ $shortcut.Save()
 
 Copy-Item -Path 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Administrative Tools\Hyper-V Manager.lnk' -Destination 'C:\Users\Public\Desktop\Hyper-V Manager.lnk' -Force
 
-function Install-ScenarioShortcut {
-    param([string]$FileName, [string]$ShortcutName, [string]$Executable, [string[]]$ScenarioArguments)
+function Install-LabFile {
+    param([string]$FileName)
 
     $scenarioUrl = "https://raw.githubusercontent.com/george-markou/Azure-Hyper-V-Lab/main/scenarios/$FileName"
     $scenarioPath = Join-Path 'F:\VMS\Scenarios' $FileName
     $scenarioPartial = "$scenarioPath.partial"
     try {
-        if (-not (Test-Path -LiteralPath $Executable)) {
-            throw "PowerShell executable not found: $Executable"
-        }
         Invoke-WebRequest -Uri $scenarioUrl -OutFile $scenarioPartial -UseBasicParsing
         if ((Get-Item -LiteralPath $scenarioPartial).Length -eq 0) {
             throw 'The downloaded scenario script is empty.'
         }
         Move-Item -LiteralPath $scenarioPartial -Destination $scenarioPath -Force
 
-        $arguments = @('-NoProfile', '-NoExit', '-File', $scenarioPath)
-        if ($ScenarioArguments) { $arguments += $ScenarioArguments }
-        $quotedArguments = @($arguments | ForEach-Object { "'$($_.Replace("'", "''"))'" }) -join ', '
-        $quotedExecutable = $Executable.Replace("'", "''")
-        $shortcut = $shell.CreateShortcut("C:\Users\Public\Desktop\$ShortcutName.lnk")
-        $shortcut.TargetPath = $windowsPowerShell
-        $shortcut.Arguments = "-NoProfile -WindowStyle Hidden -Command `"Start-Process -FilePath '$quotedExecutable' -Verb RunAs -ArgumentList $quotedArguments`""
-        $shortcut.WorkingDirectory = 'F:\VMS\Scenarios'
-        $shortcut.Save()
+        return $true
     }
     catch {
-        Write-Warning "Could not install the optional $ShortcutName scenario: $($_.Exception.Message)"
+        Write-Warning "Could not install the optional lab file ${FileName}: $($_.Exception.Message)"
+        return $false
     }
     finally {
         if (Test-Path -LiteralPath $scenarioPartial) {
@@ -163,12 +153,32 @@ function Install-ScenarioShortcut {
     }
 }
 
-$windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$powerShell7 = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
 Write-Host 'Installing optional lab scenarios'
-Install-ScenarioShortcut -FileName 'Deploy-ADScenario.ps1' -ShortcutName 'Deploy AD Lab' -Executable $windowsPowerShell
-$arcArguments = @('-EnableMonitoring')
-if ($UseManagedIdentity) { $arcArguments += '-UseManagedIdentity' }
-Install-ScenarioShortcut -FileName 'Deploy-ArcScenario.ps1' -ShortcutName 'Connect Lab to Azure Arc' -Executable $powerShell7 -ScenarioArguments $arcArguments
+Write-Host 'Writing the lab launcher identity configuration'
+@{ useManagedIdentity = [bool]$UseManagedIdentity } | ConvertTo-Json |
+    Set-Content -LiteralPath 'F:\VMS\Scenarios\LabLauncher.config.json' -Encoding ASCII
+foreach ($file in 'Deploy-ADScenario.ps1', 'Deploy-WebSqlScenario.ps1', 'Deploy-ArcScenario.ps1') {
+    Install-LabFile -FileName $file | Out-Null
+}
+if (Install-LabFile -FileName 'LabLauncher.hta') {
+    try {
+        if (-not (Install-LabFile -FileName 'Invoke-LabScenario.ps1')) { throw 'The lab runner could not be installed.' }
+        if (-not (Install-LabFile -FileName 'LabLauncher.ico')) { throw 'The launcher icon could not be installed.' }
+        if (-not (Install-LabFile -FileName 'LabBanner.png')) { throw 'The launcher banner could not be installed.' }
+        $htmlHost = Join-Path $env:SystemRoot 'System32\mshta.exe'
+        if (-not (Test-Path -LiteralPath $htmlHost)) { throw "Windows HTML Application Host not found: $htmlHost" }
+        $shortcut = $shell.CreateShortcut('C:\Users\Public\Desktop\Azure Hyper-V Lab.lnk')
+        $shortcut.TargetPath = $htmlHost
+        $shortcut.Arguments = '"F:\VMS\Scenarios\LabLauncher.hta"'
+        $shortcut.WorkingDirectory = 'F:\VMS\Scenarios'
+        $shortcut.IconLocation = 'F:\VMS\Scenarios\LabLauncher.ico,0'
+        $shortcut.Save()
+        foreach ($name in 'Deploy AD Lab', 'Deploy IIS and SQL Lab', 'Connect Lab to Azure Arc') {
+            $oldShortcut = "C:\Users\Public\Desktop\$name.lnk"
+            if (Test-Path -LiteralPath $oldShortcut) { Remove-Item -LiteralPath $oldShortcut -Force }
+        }
+    }
+    catch { Write-Warning "Could not configure the optional lab launcher: $($_.Exception.Message)" }
+}
 
 Write-Host 'Host configuration completed successfully.'

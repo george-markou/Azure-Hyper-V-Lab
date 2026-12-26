@@ -32,6 +32,23 @@ $dcName = 'LAB-DC01'
 $members = 1..$MemberCount | ForEach-Object { 'LAB-SRV{0:d2}' -f $_ }
 $localCred = New-Object System.Management.Automation.PSCredential ('Administrator', $Password)
 $domainCred = New-Object System.Management.Automation.PSCredential ("$NetBiosName\Administrator", $Password)
+$labActivity = 'Active Directory lab'
+
+function Show-LabProgress ([int]$Completed, [int]$Total, [string]$Message) {
+    $percent = [int][math]::Floor(100.0 * $Completed / $Total)
+    Write-Progress -Activity $labActivity -Status "$Message ($Completed of $Total stages complete)" -PercentComplete $percent
+    Write-Host "[$percent%] $Message ($Completed of $Total stages complete)"
+}
+
+function Get-GuestWaitMessage ([string]$LastError) {
+    switch -Wildcard ($LastError) {
+        'no response yet' { 'Waiting for the guest to start.'; break }
+        'connected, but the check has not passed yet' { 'Connected; waiting for the guest to finish its checks.'; break }
+        '*credential*invalid*' { 'Windows may still be starting, or the password may be incorrect.'; break }
+        '*remote session might have ended*' { 'The guest may be starting, restarting, or not ready for PowerShell Direct.'; break }
+        default { 'The guest is not ready yet.' }
+    }
+}
 
 function New-BaseVhd {
     # install.wim is already generalized, so no Sysprep is needed
@@ -77,7 +94,7 @@ function New-LabGuest ([string]$Name) {
     $component = 'processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"'
     $unattend = @"
 <?xml version="1.0" encoding="utf-8"?>
-<unattend xmlns="urn:schemas-microsoft-com:unattend">
+<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
   <settings pass="specialize">
     <component name="Microsoft-Windows-Shell-Setup" $component>
       <ComputerName>$Name</ComputerName>
@@ -95,6 +112,15 @@ function New-LabGuest ([string]$Name) {
       <UserAccounts>
         <AdministratorPassword><Value>$plain</Value><PlainText>true</PlainText></AdministratorPassword>
       </UserAccounts>
+      <AutoLogon>
+        <Password><Value>$plain</Value><PlainText>true</PlainText></Password>
+        <Enabled>true</Enabled><LogonCount>1</LogonCount><Username>Administrator</Username>
+      </AutoLogon>
+      <FirstLogonCommands>
+        <SynchronousCommand wcm:action="add">
+          <Order>1</Order><CommandLine>cmd.exe /c C:\Windows\Setup\Scripts\HyperVLabFirstLogon.cmd</CommandLine>
+        </SynchronousCommand>
+      </FirstLogonCommands>
     </component>
   </settings>
 </unattend>
@@ -109,6 +135,25 @@ function New-LabGuest ([string]$Name) {
         $panther = "$($part.DriveLetter):\Windows\Panther"
         New-Item -Path $panther -ItemType Directory -Force | Out-Null
         Set-Content -Path "$panther\unattend.xml" -Value $unattend -Encoding UTF8
+        $scripts = "$($part.DriveLetter):\Windows\Setup\Scripts"
+        New-Item -Path $scripts -ItemType Directory -Force | Out-Null
+        $firstLogon = @'
+@echo off
+set "key=HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
+reg add "%key%" /v AutoLogonCount /t REG_DWORD /d 0 /f >nul || goto failed
+reg add "%key%" /v AutoAdminLogon /t REG_SZ /d 0 /f >nul || goto failed
+reg query "%key%" /v DefaultPassword >nul 2>&1
+if not errorlevel 1 (
+    reg delete "%key%" /v DefaultPassword /f >nul || goto failed
+)
+echo complete > C:\Windows\Temp\HyperVLabFirstLogon.done
+if errorlevel 1 goto failed
+exit /b 0
+:failed
+echo failed > C:\Windows\Temp\HyperVLabFirstLogon.failed
+exit /b 1
+'@
+        Set-Content -Path "$scripts\HyperVLabFirstLogon.cmd" -Value $firstLogon -Encoding ASCII
     }
     finally { Dismount-VHD -Path $vhd }
 
@@ -120,16 +165,25 @@ function New-LabGuest ([string]$Name) {
     Start-VM -Name $Name
 }
 
-function Wait-Guest ([string]$Name, [pscredential]$Credential, [scriptblock]$Test, [object[]]$Arguments, [int]$Minutes = 20) {
+function Wait-Guest ([string]$Name, [pscredential]$Credential, [scriptblock]$Test, [object[]]$Arguments, [int]$Minutes = 20, [switch]$InitialSetup) {
     # PowerShell Direct goes over VMBus, so it works before the guest has any network
     $started = Get-Date
     $deadline = $started.AddMinutes($Minutes)
     $lastError = 'no response yet'
     $nextUpdate = $started
+    $guidanceShown = $false
     while ((Get-Date) -lt $deadline) {
         if ((Get-Date) -ge $nextUpdate) {
-            Write-Host ('  Waiting for {0}: {1:n0} of max {2} min. Last result: {3}' -f $Name, ((Get-Date) - $started).TotalMinutes, $Minutes, $lastError)
+            $elapsed = [int][math]::Floor(((Get-Date) - $started).TotalMinutes)
+            Write-Host "  ${Name}: $(Get-GuestWaitMessage $lastError) ($elapsed of $Minutes minutes)"
+            if ($lastError -notin 'no response yet', 'connected, but the check has not passed yet') {
+                Write-Host "  Last error: $lastError"
+            }
             $nextUpdate = (Get-Date).AddMinutes(1)
+        }
+        if ($InitialSetup -and -not $guidanceShown -and (Get-Date) -ge $started.AddMinutes(1)) {
+            Write-Warning "If $Name is waiting for Windows setup or sign-in, open it in Hyper-V Manager, complete any setup prompts, and sign in as .\Administrator with the lab password. The script will keep trying. Invalid credentials can also mean the password is incorrect."
+            $guidanceShown = $true
         }
         try {
             if (Invoke-Command -VMName $Name -Credential $Credential -ScriptBlock $Test -ArgumentList $Arguments -ErrorAction Stop) { return }
@@ -138,7 +192,8 @@ function Wait-Guest ([string]$Name, [pscredential]$Credential, [scriptblock]$Tes
         catch { $lastError = $_.Exception.Message }
         Start-Sleep -Seconds 10
     }
-    throw "$Name was not ready within $Minutes minutes. Last result: $lastError"
+    $hint = if ($InitialSetup) { ' Check the guest console for setup prompts and verify the local Administrator password.' } else { '' }
+    throw "$Name was not ready within $Minutes minutes. Last result: $lastError.$hint"
 }
 
 function Restart-LabGuest ([string]$Name) {
@@ -148,25 +203,43 @@ function Restart-LabGuest ([string]$Name) {
 }
 
 $cleanup = {
-    # The answer file holds the password in clear text
-    Remove-Item -Path 'C:\Windows\Panther\unattend.xml' -Force -ErrorAction SilentlyContinue
+    $deadline = (Get-Date).AddMinutes(5)
+    $done = 'C:\Windows\Temp\HyperVLabFirstLogon.done'
+    $failed = 'C:\Windows\Temp\HyperVLabFirstLogon.failed'
+    while (-not (Test-Path -LiteralPath $done)) {
+        if (Test-Path -LiteralPath $failed) { throw 'First-logon credential cleanup failed. Inspect the guest before continuing.' }
+        if ((Get-Date) -ge $deadline) { throw 'First-logon credential cleanup did not complete. Inspect the guest before continuing.' }
+        Start-Sleep -Seconds 5
+    }
+    $winlogon = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+    if ($winlogon.AutoAdminLogon -ne '0' -or $winlogon.AutoLogonCount -ne 0 -or
+        $winlogon.PSObject.Properties.Name -contains 'DefaultPassword') {
+        throw 'Automatic sign-in settings were not cleared. Inspect the guest before continuing.'
+    }
+    $answerFile = 'C:\Windows\Panther\unattend.xml'
+    if (Test-Path -LiteralPath $answerFile) { Remove-Item -LiteralPath $answerFile -Force -ErrorAction Stop }
+    Remove-Item -LiteralPath $done, 'C:\Windows\Setup\Scripts\HyperVLabFirstLogon.cmd' -Force -ErrorAction Stop
 }
 
 ### Checks ###
+Show-LabProgress -Completed 0 -Total 6 -Message 'Checking for existing lab guests'
 $existing = Get-VM | Where-Object Name -In $members
 if ($existing) { throw "These VMs already exist: $($existing.Name -join ', '). Remove them and their disks first." }
 $dcExists = [bool](Get-VM | Where-Object Name -EQ $dcName)
 
 ### 1. Base disk ###
+Show-LabProgress -Completed 1 -Total 6 -Message 'Preparing the base disk'
 if (-not (Test-Path $BaseVhd)) { New-BaseVhd }
 
 ### 2. Domain controller ###
+Show-LabProgress -Completed 2 -Total 6 -Message 'Preparing the domain controller'
 if ($dcExists) {
     Write-Host "$dcName already exists, so it is reused."
 }
 else {
     New-LabGuest -Name $dcName
-    Wait-Guest -Name $dcName -Credential $localCred -Test { $true }
+    Wait-Guest -Name $dcName -Credential $localCred -Test { $true } -InitialSetup
+    Write-Host "  ${dcName}: checking first-sign-in cleanup..."
     Invoke-Command -VMName $dcName -Credential $localCred -ScriptBlock $cleanup
 
     Write-Host "Promoting $dcName to domain controller for $DomainName..."
@@ -224,20 +297,26 @@ catch {
 }
 
 ### 3. DNS and DHCP: guests must use the DC for DNS ###
+Show-LabProgress -Completed 3 -Total 6 -Message 'Configuring DNS and DHCP'
 Invoke-Command -VMName $dcName -Credential $domainCred -ScriptBlock {
     Set-DnsServerForwarder -IPAddress $using:DnsForwarder
 }
 Set-DhcpServerv4OptionValue -ScopeId $DhcpScope -DnsServer $DcIp -DnsDomain $DomainName -Force
 
 ### 4. Member servers ###
+Show-LabProgress -Completed 4 -Total 6 -Message 'Creating and joining member servers'
 foreach ($name in $members) { New-LabGuest -Name $name }
+foreach ($name in $members) {
+    Wait-Guest -Name $name -Credential $localCred -Test { $true } -InitialSetup
+    Write-Host "  ${name}: checking first-sign-in cleanup..."
+    Invoke-Command -VMName $name -Credential $localCred -ScriptBlock $cleanup
+}
 foreach ($name in $members) {
     Wait-Guest -Name $name -Credential $localCred -Arguments $DomainName -Test {
         param($Domain)
         Clear-DnsClientCache
         [bool](Resolve-DnsName -Name "_ldap._tcp.dc._msdcs.$Domain" -Type SRV -ErrorAction Stop)
     }
-    Invoke-Command -VMName $name -Credential $localCred -ScriptBlock $cleanup
     Write-Host "Joining $name to $DomainName..."
     Invoke-Command -VMName $name -Credential $localCred -ScriptBlock {
         Add-Computer -DomainName $using:DomainName -Credential $using:domainCred -Force -WarningAction SilentlyContinue -ErrorAction Stop
@@ -249,7 +328,7 @@ foreach ($name in $members) {
 }
 
 ### 5. Sample OUs, users and a GPO ###
-Write-Host 'Adding sample OUs, users and a Group Policy...'
+Show-LabProgress -Completed 5 -Total 6 -Message 'Adding sample users and Group Policy'
 Invoke-Command -VMName $dcName -Credential $domainCred -ScriptBlock {
     $ErrorActionPreference = 'Stop'
     $root = (Get-ADDomain).DistinguishedName
@@ -272,5 +351,7 @@ Invoke-Command -VMName $dcName -Credential $domainCred -ScriptBlock {
     New-GPLink -Name 'Lab - Hide Server Manager at logon' -Target "OU=Servers,OU=Lab,$root" | Out-Null
 }
 
+Show-LabProgress -Completed 6 -Total 6 -Message 'The lab is ready'
+Write-Progress -Activity $labActivity -Completed
 Write-Host "Done. Domain: $DomainName  DC: $dcName ($DcIp)  Members: $($members -join ', ')"
 Write-Host "Sign in as $NetBiosName\Administrator."
