@@ -334,23 +334,36 @@ $healthCheck = [scriptblock]::Create($healthBlock.ScriptBlock.Extent.Text.TrimSt
 function Invoke-WebRequest {
     param($Uri, [switch]$UseBasicParsing, $SessionVariable, $Method, $Body, $WebSession)
     if ($Method -eq 'Post') {
-        if ($Body.__VIEWSTATE -ne 'state&value' -or $Body.__EVENTVALIDATION -ne 'event' -or $Body.AddButton -ne 'Add note') {
+        if ($Body.__VIEWSTATE -ne 'state&value' -or $Body.__EVENTVALIDATION -ne 'event' -or $Body.AddButton -ne 'Send meal request') {
             throw 'The health check did not submit the form fields.'
         }
-        $content = if ($script:omitSavedNote) { 'No note' } else { $Body.NoteInput }
+        if ($Body.NoteInput -notlike 'Zava setup check *') { throw 'The health check did not send a sample meal request.' }
+        $encodedRequest = [System.Net.WebUtility]::HtmlEncode($Body.NoteInput)
+        $content = if ($script:omitSavedNote) { 'No meal request' }
+            elseif ($script:echoOnly) { "<textarea>$encodedRequest</textarea>" }
+            else { "<span class=`"request-text`">$encodedRequest</span>" }
         return [pscustomobject]@{ StatusCode = 200; Content = $content }
     }
     Set-Variable -Name $SessionVariable -Value 'session' -Scope 1
     [pscustomobject]@{
         StatusCode = 200
-        Content = 'Hyper-V Lab Notes <input type="hidden" name="__VIEWSTATE" value="state&amp;value" /><input type="hidden" name="__EVENTVALIDATION" value="event" />'
+        Content = "$(if ($script:wrongApp) { 'Another application' } else { 'Zava - Meals and Greens' }) <input type=`"hidden`" name=`"__VIEWSTATE`" value=`"state&amp;value`" /><input type=`"hidden`" name=`"__EVENTVALIDATION`" value=`"event`" />"
     }
 }
 & $healthCheck
 $script:omitSavedNote = $true
 try { & $healthCheck; throw 'Missing saved note was accepted.' }
-catch { if ($_.Exception.Message -notlike '*could not save and read a test note*') { throw } }
-Write-Host 'PASS: app health check submits the form and rejects missing saved data'
+catch { if ($_.Exception.Message -notlike '*could not save and read a test meal request*') { throw } }
+$script:omitSavedNote = $false
+$script:echoOnly = $true
+try { & $healthCheck; throw 'Echoed input was mistaken for a saved request.' }
+catch { if ($_.Exception.Message -notlike '*could not save and read a test meal request*') { throw } }
+$script:echoOnly = $false
+$script:wrongApp = $true
+try { & $healthCheck; throw 'The wrong application was accepted.' }
+catch { if ($_.Exception.Message -notlike '*did not return the expected page*') { throw } }
+$script:wrongApp = $false
+Write-Host 'PASS: Zava health check reads encoded saved requests and rejects missing data, input echoes, or the wrong app'
 
 $dcStart = $adSource.IndexOf('### 2. Domain controller ###')
 $dcEnd = $adSource.IndexOf("Write-Host 'Waiting for Active Directory to come online...'")

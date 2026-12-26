@@ -57,8 +57,9 @@ $workspaceApi = '2023-04-03'
 ### Helpers ###
 function Show-LabProgress ([int]$Completed, [string]$Message) {
     if ($Remove) { return }
-    Write-Progress -Activity 'Azure Arc lab' -Status "$Message ($Completed of 5 stages complete)" `
-        -PercentComplete ([int][math]::Floor(100.0 * $Completed / 5))
+    $total = if ($EnableMonitoring) { 5 } else { 4 }
+    Write-Progress -Activity 'Azure Arc lab' -Status "$Message ($Completed of $total stages complete)" `
+        -PercentComplete ([int][math]::Floor(100.0 * $Completed / $total))
 }
 
 function Invoke-Arm ([string]$Method, [string]$Path, $Body, [int[]]$Allow = @()) {
@@ -428,8 +429,8 @@ foreach ($name in $VMName) {
 }
 
 ### 4. Monitoring ###
-Show-LabProgress -Completed 3 -Message 'Configuring monitoring'
 if ($EnableMonitoring) {
+    Show-LabProgress -Completed 3 -Message 'Configuring monitoring'
     Write-Host 'Creating the Azure Monitor workspace and collection rule...'
     $workspace = Invoke-Arm GET "${workspacePath}?api-version=$workspaceApi" -Allow 404
     if ($workspace.Status -eq 404) {
@@ -489,7 +490,7 @@ if ($EnableMonitoring) {
 }
 
 ### 5. Check the result in Azure ###
-Show-LabProgress -Completed 4 -Message 'Verifying Azure connections'
+Show-LabProgress -Completed $(if ($EnableMonitoring) { 4 } else { 3 }) -Message 'Verifying Azure connections'
 $result = foreach ($name in $VMName) {
     $machinePath = "$(Get-MachinePath $name)?api-version=$machineApi"
     Wait-Until "$name to show as Connected" { (Invoke-Arm GET $machinePath).Body.properties.status -eq 'Connected' }
@@ -500,5 +501,5 @@ $result | Format-Table -AutoSize | Out-String -Width 120 | Write-Host
 Write-Host "Done. In the portal: Azure Arc > Machines, or https://portal.azure.com/#@$TenantId/resource$groupPath"
 if ($EnableMonitoring) { Write-Host "Metrics can take several minutes to appear in the Azure Monitor workspace $workspaceName." }
 Write-Host 'Before you delete these VMs, run this script with -Remove.'
-Show-LabProgress -Completed 5 -Message 'Azure connections verified'
+Show-LabProgress -Completed $(if ($EnableMonitoring) { 5 } else { 4 }) -Message 'Azure connections verified'
 Write-Progress -Activity 'Azure Arc lab' -Completed

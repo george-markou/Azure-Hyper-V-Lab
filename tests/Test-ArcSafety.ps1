@@ -12,6 +12,54 @@ function Load-Function ([string]$name) {
 }
 . ([scriptblock]::Create((Load-Function 'Assert-ScenarioOwned')))
 . ([scriptblock]::Create((Load-Function 'Show-LabProgress')))
+& {
+    param($tail)
+    $Remove = $false
+    $EnableMonitoring = $false
+    $VMName = @('LAB-SRV01')
+    $machineApi = '2024-07-10'
+    $TenantId = 'test-tenant'
+    $groupPath = '/subscriptions/test/resourceGroups/lab'
+    $progress = New-Object 'System.Collections.Generic.List[object]'
+    function Write-Progress {
+        param($Activity, $Status, $PercentComplete, [switch]$Completed)
+        if (-not $Completed) {
+            $progress.Add([pscustomobject]@{ Status = $Status; Percent = $PercentComplete })
+        }
+    }
+    function Get-MachinePath { param($Name) "/machines/$Name" }
+    function Invoke-Arm {
+        param($Method, $Path)
+        if ($Method -ne 'GET' -or $Path -notlike '/machines/LAB-SRV01?api-version=*') {
+            throw "Monitoring must not be called when disabled: $Method $Path"
+        }
+        [pscustomobject]@{ Body = [pscustomobject]@{ properties = [pscustomobject]@{
+            status = 'Connected'; agentVersion = 'test'; osSku = 'Windows Server'
+        } } }
+    }
+    function Wait-Until {
+        param($What, $Test)
+        if (-not (& $Test)) { throw "Verification failed: $What" }
+    }
+    & ([scriptblock]::Create($tail)) 6>$null
+    if ($progress.Count -ne 2 -or $progress[0].Percent -ne 75 -or
+        $progress[0].Status -ne 'Verifying Azure connections (3 of 4 stages complete)' -or
+        $progress[1].Percent -ne 100 -or
+        $progress[1].Status -ne 'Azure connections verified (4 of 4 stages complete)') {
+        throw 'Arc without monitoring did not skip directly to verification and complete four stages.'
+    }
+    $EnableMonitoring = $true
+    $progress.Clear()
+    Show-LabProgress -Completed 3 -Message 'Configuring monitoring'
+    Show-LabProgress -Completed 5 -Message 'Azure connections verified'
+    if ($progress[0].Percent -ne 60 -or
+        $progress[0].Status -ne 'Configuring monitoring (3 of 5 stages complete)' -or
+        $progress[1].Percent -ne 100) {
+        throw 'Optional command-line monitoring lost its five-stage progress.'
+    }
+} $source.Substring($source.IndexOf('### 4. Monitoring ###'))
+Write-Host 'PASS: Arc skips monitoring calls and completes four stages; opt-in monitoring retains five'
+
 $tagName = 'Project'
 $tagValue = 'Azure-Hyper-V-Lab'
 $ownerTag = 'LabHostId'

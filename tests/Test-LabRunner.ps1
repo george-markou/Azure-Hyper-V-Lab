@@ -107,8 +107,8 @@ if ($script:LabStatus.stepIndex -ne 1 -or $script:LabStatus.stepCount -ne 3 -or 
 $script:LabStatus.percent = -1
 Set-LabProgressState arc ([pscustomobject]@{ Activity = 'Azure operation'; Text = 'Connecting'; Percent = 100 })
 if ($script:LabStatus.percent -ne -1) { throw 'Arc child progress was presented as overall completion.' }
-Set-LabProgressState arc ([pscustomobject]@{ Activity = 'Azure Arc lab'; Text = 'Connecting guests (2 of 5 stages complete)'; Percent = 40 })
-if ($script:LabStatus.percent -ne -1 -or $script:LabStatus.stepIndex -ne 2 -or $script:LabStatus.stepCount -ne 5) {
+Set-LabProgressState arc ([pscustomobject]@{ Activity = 'Azure Arc lab'; Text = 'Connecting guests (2 of 4 stages complete)'; Percent = 50 })
+if ($script:LabStatus.percent -ne -1 -or $script:LabStatus.stepIndex -ne 2 -or $script:LabStatus.stepCount -ne 4) {
     throw 'Arc setup boundaries must be recorded without an overall percentage.'
 }
 $script:LabStatus = $null
@@ -342,6 +342,22 @@ try {
 
     $powerShell = [System.Management.Automation.PowerShell]::Create()
     $powerShell.Runspace = $runspace
+    [void]$powerShell.AddScript(@'
+$ErrorActionPreference = 'Stop'
+$width = $Host.UI.RawUI.BufferSize.Width
+if ($width -le 0) { throw 'The launcher did not provide a formatting width.' }
+$formatted = [pscustomobject]@{ Guest = 'MAG-SRV01'; Status = 'Connected' } | Format-Table | Out-String
+if ($formatted -notmatch 'MAG-SRV01' -or $formatted -notmatch 'Connected') { throw 'Host-sized formatting lost the agent output.' }
+Write-Output 'host-formatting-ok'
+'@)
+    $formatOutput = @($powerShell.Invoke())
+    if ($powerShell.HadErrors -or $formatOutput.Count -ne 1 -or [string]$formatOutput[0] -ne 'host-formatting-ok') {
+        throw "Custom PSHost formatting failed: $($powerShell.Streams.Error -join '; ')."
+    }
+    $powerShell.Dispose()
+
+    $powerShell = [System.Management.Automation.PowerShell]::Create()
+    $powerShell.Runspace = $runspace
     [void]$powerShell.AddScript("Read-Host -AsSecureString 'Password'")
     try { [void]$powerShell.Invoke() } catch { }
     if (-not $powerShell.HadErrors) { throw 'Secure Read-Host input was not explicitly rejected.' }
@@ -350,7 +366,7 @@ try {
 finally {
     $runspace.Dispose()
 }
-Write-Host 'PASS: custom PSHost streams progress, output, and Read-Host; secret prompts fail'
+Write-Host 'PASS: custom PSHost streams progress, formats guest output, and reads prompts; secret prompts fail'
 
 $exitBridge = [LabScenarioBridge]::new()
 $exitHost = [LabScenarioHost]::new($exitBridge)
@@ -671,7 +687,7 @@ exit 0
     $arcFake = @'
 [CmdletBinding()]
 param([securestring]$Password, [switch]$EnableMonitoring, [switch]$UseManagedIdentity, [string]$VmPrefix, [string[]]$VMName)
-if (-not $EnableMonitoring -or $UseManagedIdentity) { throw 'Arc launcher options were not validated.' }
+if ($EnableMonitoring -or $UseManagedIdentity) { throw 'Arc launcher must leave monitoring disabled and respect identity configuration.' }
 if (-not $Force -and (Read-Host 'Type yes to continue') -ne 'yes') {
     Write-Host 'Stopped. Nothing was changed.'
     return

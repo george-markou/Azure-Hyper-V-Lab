@@ -81,7 +81,7 @@ function Set-LabProgressState {
     $script:LabStatus.message = $Event.Text
     $stageActivity = @{ bootstrap = 'Lab bootstrap'; ad = 'Active Directory lab'; web = 'IIS and SQL lab'; arc = 'Azure Arc lab' }[$ScenarioName]
     if ($stageActivity -and $Event.Activity -eq $stageActivity -and $Event.Percent -ge 0) {
-        $stepCount = @{ bootstrap = 3; ad = 6; web = 7; arc = 5 }[$ScenarioName]
+        $stepCount = @{ bootstrap = 3; ad = 6; web = 7; arc = 4 }[$ScenarioName]
         $stepIndex = -1
         $stepMessage = $Event.Text
         if ($Event.Text -match ' \((\d+) of (\d+) stages complete\)$') {
@@ -406,7 +406,8 @@ public sealed class LabScenarioRawUI : PSHostRawUserInterface {
     private ConsoleColor foreground = ConsoleColor.Gray;
     private ConsoleColor background = ConsoleColor.Black;
     public override ConsoleColor BackgroundColor { get { return background; } set { background = value; } }
-    public override Size BufferSize { get { throw new NotSupportedException(); } set { throw new NotSupportedException(); } }
+    // PowerShell Direct formatting queries the host width even without a console.
+    public override Size BufferSize { get { return new Size(120, 40); } set { throw new NotSupportedException("The launcher has no resizable console buffer."); } }
     public override Coordinates CursorPosition { get { throw new NotSupportedException(); } set { throw new NotSupportedException(); } }
     public override int CursorSize { get { throw new NotSupportedException(); } set { throw new NotSupportedException(); } }
     public override ConsoleColor ForegroundColor { get { return foreground; } set { foreground = value; } }
@@ -670,7 +671,6 @@ function Invoke-LabScenarioRunner {
             if ($configFields -notcontains 'useManagedIdentity' -or $config.useManagedIdentity -isnot [bool]) {
                 throw 'LabLauncher.config.json must contain a boolean useManagedIdentity value.'
             }
-            $parameters.EnableMonitoring = $true
             if ($config.useManagedIdentity) { $parameters.UseManagedIdentity = $true }
         }
 

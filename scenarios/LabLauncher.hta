@@ -8,6 +8,7 @@
     CAPTION="yes" SHOWINTASKBAR="yes" SINGLEINSTANCE="yes" SCROLL="yes" ICON="LabLauncher.ico" />
   <style>
     * { box-sizing: border-box; }
+    html { overflow-y: scroll; }
     body { margin: 0; background: #f7f7ff; color: #000814; font: 14px/1.55 "Segoe UI", Arial, sans-serif; }
     button { font: inherit; cursor: pointer; }
     button:focus, input:focus, select:focus { outline: 2px solid #3d3289; outline-offset: 3px; }
@@ -34,6 +35,9 @@
     .workspace { vertical-align: top; padding: 0; }
     .topbar { padding: 17px 32px; background: white; border-bottom: 1px solid #e0e0f1; color: #62627d; font-size: 12px; }
     .topbar strong { color: #000814; }
+    .topbar-layout { width: 100%; table-layout: fixed; border-collapse: collapse; }
+    .topbar-layout td { vertical-align: middle; word-wrap: break-word; }
+    .topbar-actions { width: 80px; padding-left: 16px; text-align: right; }
     .main { max-width: 1400px; margin: auto; padding: 28px 32px; }
     .eyebrow { color: #3d3289; font-size: 10px; font-weight: 700; letter-spacing: 1.7px; text-transform: uppercase; }
     h1 { font-size: 29px; line-height: 1.25; letter-spacing: -.8px; margin: 6px 0 8px; }
@@ -171,19 +175,35 @@
     var scenarioViews = {
       bootstrap: { title: "Prepare your lab once", eyebrow: "00 / PREPARATION", subtitle: "Download the evaluation ISO and create the shared guest base disk." },
       ad: { title: "Build your Active Directory lab", eyebrow: "01 / FOUNDATION", subtitle: "A guided foundation for your next Windows environment." },
-      web: { title: "Add an application to your lab", eyebrow: "02 / APPLICATION", subtitle: "Two new domain-joined guests. One working notes application." },
+      web: { title: "Add an application to your lab", eyebrow: "02 / APPLICATION", subtitle: "Two new domain-joined guests. Your Zava meals application." },
       arc: { title: "Connect your lab to Azure", eyebrow: "03 / HYBRID MANAGEMENT", subtitle: "Choose existing guests, review the target list, then connect." }
     };
     var setupSteps = {
       bootstrap: ["Prepare evaluation ISO", "Prepare reusable base disk", "Verify bootstrap files"],
       ad: ["Check prerequisites", "Use the prepared base disk", "Prepare domain controller", "Configure environment DNS", "Create and join member servers", "Add sample users and Group Policy"],
-      web: ["Check existing AD environment", "Create and join SQL server", "Create and join web server", "Install SQL Server Express", "Configure database and firewall", "Install IIS and notes application", "Verify application and database"],
-      arc: ["Check Azure access", "Review and check guests", "Connect guests to Azure Arc", "Configure monitoring", "Verify Azure connections"]
+      web: ["Check existing AD environment", "Create and join SQL server", "Create and join web server", "Install SQL Server Express", "Configure database and firewall", "Install IIS and Zava application", "Verify application and database"],
+      arc: ["Check Azure access", "Review and check guests", "Connect guests to Azure Arc", "Verify Azure connections"]
     };
     function setText(id, text) {
       var element = document.getElementById(id);
       if (element.innerText !== text) { element.innerText = text; }
       if (id === "status") { element.style.display = text ? "block" : "none"; }
+    }
+    function resizeLayout() {
+      var viewport = document.documentElement;
+      // Use the logical viewport so Windows DPI scaling is not applied twice.
+      var scale = Math.max(1, Math.min(2, viewport.clientWidth / 1920));
+      var width = (viewport.clientWidth / scale) + "px";
+      var height = (viewport.clientHeight / scale) + "px";
+      // Keep the body unscaled: IE9 must measure the viewport independently of zoom.
+      var shell = document.getElementById("launcher-shell");
+      shell.style.zoom = scale;
+      shell.style.width = width;
+      shell.style.height = height;
+      var overlay = document.getElementById("exit-overlay");
+      overlay.style.zoom = scale;
+      overlay.style.width = width;
+      overlay.style.height = height;
     }
     function showScenario(id) {
       for (var key in scenarios) {
@@ -277,7 +297,7 @@
       var config;
       try { config = JSON.parse(stream.ReadAll()); } finally { stream.Close(); }
       if (typeof config.useManagedIdentity !== "boolean") { throw new Error("Launcher configuration must contain a boolean useManagedIdentity value."); }
-      return " -EnableMonitoring" + (config.useManagedIdentity ? " -UseManagedIdentity" : "");
+      return config.useManagedIdentity ? " -UseManagedIdentity" : "";
     }
     function setScenarioRunStatus(id, status) {
       if (!scenarios.hasOwnProperty(id) || !sidebarStatusLabels.hasOwnProperty(status)) { throw new Error("Unknown scenario status."); }
@@ -286,6 +306,8 @@
       document.getElementById("file-" + id).className = "file-status state-" + status;
     }
     function initialize(reconnect) {
+      window.onresize = resizeLayout;
+      resizeLayout();
       if (activeRun) { setBusy(true); return; }
       try {
         var files = new ActiveXObject("Scripting.FileSystemObject");
@@ -895,7 +917,7 @@
   </script>
 </head>
 <body onload="initialize()" onbeforeunload="return warnBeforeClose(event)">
-  <table class="shell" role="presentation"><tr>
+  <table id="launcher-shell" class="shell" role="presentation"><tr>
     <td class="sidebar">
       <div class="brand"><span class="brand-mark">H</span>Lab Studio</div>
       <div class="brand-sub">AZURE HYPER-V LAB</div>
@@ -910,7 +932,7 @@
       <div class="sidebar-note"><strong>Credentials stay native.</strong><p>Enter passwords only in the Windows credential dialog, never in this launcher.</p></div>
     </td>
     <td class="workspace">
-      <div class="topbar">Workspace / Hyper-V Lab / <strong id="breadcrumb-title">Choose a scenario</strong> <button id="exit-button" class="details-button" style="float:right" onclick="showExitDialog()">Exit</button></div>
+      <div class="topbar"><table class="topbar-layout" role="presentation"><tr><td>Workspace / Hyper-V Lab / <strong id="breadcrumb-title">Choose a scenario</strong></td><td class="topbar-actions"><button id="exit-button" class="details-button" onclick="showExitDialog()">Exit</button></td></tr></table></div>
       <div class="main">
         <div id="page-eyebrow" class="eyebrow">Build / Explore / Learn</div>
         <h1 id="page-title">Build your next Windows lab</h1>
@@ -938,7 +960,7 @@
                   <div id="guide-bootstrap" class="scenario-guide"><strong>Prepare once, reuse everywhere.</strong><p>Download the evaluation ISO and prepare the read-only base disk. Existing valid files are reused. No guest VMs or lab password are needed. Internet access and free space on F: are required.</p></div>
                   <div id="guide-ad" class="scenario-guide"><strong>Your environment foundation.</strong><p>Complete Bootstrap and ensure Nat-Switch is ready. Create a DC and one to four members, with ten fictional employees, staff and manager groups for five departments, and Group Policy. Budget up to 4 GB per guest. After success, open a guest in Hyper-V Manager and sign in with your NetBIOS domain's Administrator account.</p></div>
                   <div id="guide-web" class="scenario-guide"><strong>Add an application tier.</strong><p>Start the existing DC and reuse its prefix, domain, DC IP, and password. The matching WEB01 and SQL01 must not exist. Budget up to 8 GB for these two guests. After success, open the app URL from Setup activity on the host. IIS uses HTTP 8080; SQL uses TCP 1433.</p></div>
-                  <div id="guide-arc" class="scenario-guide"><strong>Connect existing guests.</strong><p>Register Azure providers as described in the README, start the target guests, and allow internet access. Review the actual subscription and VM list in Setup activity before confirming. Monitoring is enabled; no new guests are created.</p></div>
+                  <div id="guide-arc" class="scenario-guide"><strong>Connect existing guests.</strong><p>Register Azure providers as described in the README, start the target guests, and allow internet access. Review the actual subscription and VM list in Setup activity before confirming. No monitoring or new guests are added.</p></div>
                   <div id="setup-fields">
                     <div class="field"><label for="vm-prefix">VM name prefix</label><input id="vm-prefix" value="LAB" maxlength="9" oninput="updateEnvironment()" onchange="updateEnvironment()" /></div>
                     <div id="arc-target-fields" style="display:none">

@@ -38,6 +38,8 @@ function createElement() {
 const context = vm.createContext({
   window: { close() { windowCloses++; } },
   document: {
+    documentElement: { clientWidth: 1280, clientHeight: 800 },
+    body: { style: {} },
     createElement,
     getElementById(id) {
       return elements[id] || (elements[id] = createElement());
@@ -115,6 +117,23 @@ elements['vm-prefix'] = { value: 'LAB' };
 elements['dc-ip'] = { value: '172.16.0.5' };
 elements['arc-target-mode'] = { value: 'prefix' };
 context.initialize();
+for (const [width, height, zoom] of [[1280, 800, 1], [1920, 1080, 1], [2560, 1440, 4 / 3], [2545, 1440, 2545 / 1920], [3840, 2160, 2], [5120, 2880, 2], [768, 600, 1]]) {
+  context.document.documentElement.clientWidth = width;
+  context.document.documentElement.clientHeight = height;
+  context.window.onresize();
+  assert.equal(context.document.body.style.zoom, undefined, 'Viewport measurements must not depend on body zoom');
+  assert.equal(elements['launcher-shell'].style.zoom, zoom);
+  assert.ok(Math.abs(parseFloat(elements['launcher-shell'].style.width) * zoom - width) < 0.001,
+    'The scaled table must not use an unadjusted 100% width');
+  assert.ok(Math.abs(parseFloat(elements['launcher-shell'].style.height) * zoom - height) < 0.001);
+  assert.equal(elements['exit-overlay'].style.zoom, zoom);
+  assert.ok(Math.abs(parseFloat(elements['exit-overlay'].style.width) * zoom - width) < 0.001);
+  assert.ok(Math.abs(parseFloat(elements['exit-overlay'].style.height) * zoom - height) < 0.001);
+}
+context.document.documentElement.clientWidth = 1280;
+context.document.documentElement.clientHeight = 800;
+context.window.onresize();
+console.log('PASS: scaled tables and exit dialogs fit the unscaled viewport, allow for scrollbars, and reset on smaller windows');
 for (const id of ['bootstrap', 'ad', 'web', 'arc']) {
   assert.equal(elements[`run-${id}`].disabled, false);
   assert.equal(elements[`file-${id}`].innerText, 'Ready');
@@ -252,12 +271,17 @@ assert.equal(launches[2][0], 'C:\\Program Files\\PowerShell\\7\\pwsh.exe');
 assert.match(launches[2][1], / -Scenario arc -RunId /);
 assert.deepEqual(JSON.parse(content.get(context.activeRun.directory + '\\request.json')), { vmPrefix: 'LAB' });
 assert.equal(closed, true);
-assert.equal(context.arcArguments(new context.ActiveXObject('Scripting.FileSystemObject')), ' -EnableMonitoring -UseManagedIdentity');
-updateState({ percent: -1, stepIndex: 2, stepCount: 5, stepMessage: 'Connecting guests to Azure Arc' });
+assert.equal(context.arcArguments(new context.ActiveXObject('Scripting.FileSystemObject')), ' -UseManagedIdentity');
+updateState({ percent: -1, stepIndex: 2, stepCount: 4, stepMessage: 'Connecting guests to Azure Arc' });
 assert.equal(elements['build-stage'].innerText, 'Connect guests to Azure Arc');
 assert.equal(elements['build-timeline'].children[2].className, 'timeline-step active');
 assert.equal(elements['build-timeline'].children.filter(item => item.className === 'timeline-step done').length, 2);
 assert.equal(elements['build-percent-value'].innerText, 'Working...', 'Arc step boundaries must not imply an overall percentage');
+updateState({ percent: -1, stepIndex: 3, stepCount: 4, stepMessage: 'Verifying Azure connections' });
+assert.equal(elements['build-timeline'].children.length, 4);
+assert.equal(elements['build-timeline'].children[3].children[1].innerText, 'Verify Azure connections');
+assert.equal(elements['build-timeline'].children[3].className, 'timeline-step active');
+assert.equal(elements['build-timeline'].children.filter(item => item.className === 'timeline-step done').length, 3);
 updateState({ status: 'cancelled', message: 'Credential dialog cancelled' });
 assert.equal(elements['file-arc'].innerText, 'Cancelled');
 assert.equal(elements['build-percent-label'].innerText, 'Setup cancelled');
@@ -265,7 +289,7 @@ assert.equal(elements['build-percent'].className, 'progress-badge progress-badge
 assert.equal(elements['build-stage'].innerText, 'Setup cancelled.');
 assert.match(elements['build-alert'].innerText, /Credential dialog cancelled/);
 identity = false;
-assert.equal(context.arcArguments(new context.ActiveXObject('Scripting.FileSystemObject')), ' -EnableMonitoring');
+assert.equal(context.arcArguments(new context.ActiveXObject('Scripting.FileSystemObject')), '');
 const successfulLaunches = launches.length;
 identity = 'true';
 context.runScenario('arc');
