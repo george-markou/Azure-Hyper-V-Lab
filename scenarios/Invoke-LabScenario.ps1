@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('ad', 'web', 'arc')][string]$Scenario,
+    [Parameter(Mandatory)][ValidateSet('bootstrap', 'ad', 'web', 'arc')][string]$Scenario,
     [Parameter(Mandatory)][ValidatePattern('\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z')][string]$RunId
 )
 
@@ -9,60 +9,58 @@ $script:LabStatus = $null
 $script:LabStatusPath = $null
 $script:LabStatusLogs = [System.Collections.Generic.List[string]]::new()
 
+function Invoke-LabFileOperation {
+    param([Parameter(Mandatory)][scriptblock]$Action, [Parameter(Mandatory)][string]$Path)
+
+    for ($attempt = 0; $attempt -lt 100; $attempt++) {
+        try { & $Action; return }
+        catch {
+            $exception = $_.Exception
+            while ($exception.InnerException) { $exception = $exception.InnerException }
+            $code = $exception.HResult -band 0xffff
+            if ($exception -isnot [System.IO.IOException] -or $code -notin 32, 33) { throw }
+            if ($attempt -eq 99) {
+                throw [System.IO.IOException]::new("Could not update $Path after retrying file-lock contention for 10 seconds. $($exception.Message)", $exception)
+            }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
+function Write-LabJsonFile {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Json)
+
+    $temporaryPath = "$Path.tmp"
+    Invoke-LabFileOperation -Path $Path -Action {
+        [System.IO.File]::WriteAllText($temporaryPath, $Json, [System.Text.Encoding]::Unicode)
+        if ([System.IO.File]::Exists($Path)) {
+            if ($env:OS -eq 'Windows_NT') {
+                # PowerShell coerces $null to an empty string; Replace needs a real null backup path.
+                [System.IO.File]::Replace($temporaryPath, $Path, [NullString]::Value)
+            }
+            else { [System.IO.File]::Move($temporaryPath, $Path, $true) }
+        }
+        else { [System.IO.File]::Move($temporaryPath, $Path) }
+    }
+}
+
 function Write-LabStatus {
     param([Parameter(Mandatory)]$Status)
 
     $Status.updatedAt = [DateTime]::UtcNow.ToString('o')
     $Status.logs = @($script:LabStatusLogs.ToArray())
     $json = ConvertTo-Json -InputObject $Status -Depth 6
-    $temporaryPath = "$($script:LabStatusPath).tmp"
-    [System.IO.File]::WriteAllText($temporaryPath, $json, [System.Text.Encoding]::Unicode)
-    if ([System.IO.File]::Exists($script:LabStatusPath)) {
-        $replaced = $false
-        $lastError = $null
-        for ($attempt = 0; $attempt -lt 10 -and -not $replaced; $attempt++) {
-            try {
-                if ($env:OS -eq 'Windows_NT') {
-                    # $null is coerced to an empty string here; File.Replace requires a real null backup path.
-                    [System.IO.File]::Replace($temporaryPath, $script:LabStatusPath, [NullString]::Value)
-                }
-                else {
-                    [System.IO.File]::Move($temporaryPath, $script:LabStatusPath, $true)
-                }
-                $replaced = $true
-            }
-            catch {
-                $lastError = $_
-                if ($attempt -lt 9) { Start-Sleep -Milliseconds 100 }
-            }
-        }
-        if (-not $replaced) { throw $lastError }
-    }
-    else {
-        [System.IO.File]::Move($temporaryPath, $script:LabStatusPath)
-    }
+    Write-LabJsonFile -Path $script:LabStatusPath -Json $json
 }
 
 function Write-LabFailureStatus {
     param([Parameter(Mandatory)]$Status)
 
     $failurePath = Join-Path (Split-Path -Parent $script:LabStatusPath) 'failure.json'
-    $temporaryPath = "$failurePath.tmp"
     $Status.updatedAt = [DateTime]::UtcNow.ToString('o')
     $Status.logs = @($script:LabStatusLogs.ToArray())
     $json = ConvertTo-Json -InputObject $Status -Depth 6
-    [System.IO.File]::WriteAllText($temporaryPath, $json, [System.Text.Encoding]::Unicode)
-    if ([System.IO.File]::Exists($failurePath)) {
-        if ($env:OS -eq 'Windows_NT') {
-            [System.IO.File]::Replace($temporaryPath, $failurePath, [NullString]::Value)
-        }
-        else {
-            [System.IO.File]::Move($temporaryPath, $failurePath, $true)
-        }
-    }
-    else {
-        [System.IO.File]::Move($temporaryPath, $failurePath)
-    }
+    Write-LabJsonFile -Path $failurePath -Json $json
 }
 
 function Add-LabLog {
@@ -73,7 +71,6 @@ function Add-LabLog {
     while ($script:LabStatusLogs.Count -gt 200) { $script:LabStatusLogs.RemoveAt(0) }
     if ($script:LabStatus) {
         $script:LabStatus.message = $Text
-        Write-LabStatus $script:LabStatus
     }
 }
 
@@ -82,9 +79,32 @@ function Set-LabProgressState {
 
     $script:LabStatus.activity = $Event.Activity
     $script:LabStatus.message = $Event.Text
-    $stageActivity = @{ ad = 'Active Directory lab'; web = 'IIS and SQL lab' }[$ScenarioName]
-    if ($stageActivity -and $Event.Activity -eq $stageActivity) {
-        $script:LabStatus.percent = $Event.Percent
+    $stageActivity = @{ bootstrap = 'Lab bootstrap'; ad = 'Active Directory lab'; web = 'IIS and SQL lab'; arc = 'Azure Arc lab' }[$ScenarioName]
+    if ($stageActivity -and $Event.Activity -eq $stageActivity -and $Event.Percent -ge 0) {
+        $stepCount = @{ bootstrap = 3; ad = 6; web = 7; arc = 5 }[$ScenarioName]
+        $stepIndex = -1
+        $stepMessage = $Event.Text
+        if ($Event.Text -match ' \((\d+) of (\d+) stages complete\)$') {
+            $stepIndex = [int]$Matches[1]
+            $stepCount = [int]$Matches[2]
+            $stepMessage = $Event.Text -replace ' \(\d+ of \d+ stages complete\)$', ''
+            if ($stepCount -lt 1 -or $stepIndex -gt $stepCount -or
+                [int][math]::Floor(100.0 * $stepIndex / $stepCount) -ne $Event.Percent) {
+                throw 'The scenario reported inconsistent setup steps.'
+            }
+        }
+        else {
+            for ($index = 0; $index -le $stepCount; $index++) {
+                if ([int][math]::Floor(100.0 * $index / $stepCount) -eq $Event.Percent) {
+                    $stepIndex = $index
+                    break
+                }
+            }
+        }
+        $script:LabStatus['stepIndex'] = $stepIndex
+        $script:LabStatus['stepCount'] = $(if ($stepIndex -ge 0) { $stepCount } else { 0 })
+        $script:LabStatus['stepMessage'] = $stepMessage
+        if ($ScenarioName -ne 'arc') { $script:LabStatus.percent = $Event.Percent }
     }
 }
 
@@ -103,6 +123,41 @@ function Assert-LabFields {
 
     $unknown = @($Actual | Where-Object { $_ -notin $Allowed })
     if ($unknown.Count) { throw "Unknown $Source field(s): $($unknown -join ', ')." }
+}
+
+function Test-LabCancellationRequest {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$RunIdentifier)
+
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw 'cancel.json must be a file.' }
+    $json = [System.IO.File]::ReadAllText($Path)
+    if ($json -cnotmatch '\A\s*\{\s*"runId"\s*:\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"\s*\}\s*\z') {
+        throw 'cancel.json must contain only a runId GUID string.'
+    }
+    if ($Matches[1] -ine $RunIdentifier) { throw 'cancel.json runId does not match the active run.' }
+    return $true
+}
+
+function Complete-LabPreStartCancellation {
+    $script:LabStatus.status = 'stopping'
+    $script:LabStatus.prompt = $null
+    $script:LabStatus.message = 'Stopping before the scenario starts.'
+    Write-LabStatus $script:LabStatus
+    $script:LabStatus.status = 'cancelled'
+    $script:LabStatus.message = 'Cancelled before the scenario started. No scenario was launched.'
+    Write-LabStatus $script:LabStatus
+}
+
+function Test-LabExpectedStopException {
+    param([Parameter(Mandatory)][Exception]$Exception)
+
+    while ($Exception -is [System.Management.Automation.MethodInvocationException] -or
+        $Exception -is [System.Reflection.TargetInvocationException]) {
+        if (-not $Exception.InnerException) { return $false }
+        $Exception = $Exception.InnerException
+    }
+    return ($Exception -is [System.Management.Automation.PipelineStoppedException] -or
+        $Exception -is [System.OperationCanceledException])
 }
 
 function Test-LabDomainName {
@@ -130,9 +185,29 @@ function ConvertFrom-LabScenarioRequest {
     try { $request = ConvertFrom-Json -InputObject $Json -ErrorAction Stop }
     catch { throw "request.json is not valid JSON: $($_.Exception.Message)" }
     $fields = @(Get-LabJsonFields $request)
+    $vmPrefix = 'LAB'
+    if ($fields -contains 'vmPrefix') {
+        if ($request.vmPrefix -isnot [string] -or
+            $request.vmPrefix -notmatch '\A[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,7}[a-zA-Z0-9])?\z') {
+            throw 'vmPrefix must contain 1-9 letters, digits, or internal hyphens.'
+        }
+        $vmPrefix = $request.vmPrefix.ToUpperInvariant()
+    }
+    $dcIp = '172.16.0.5'
+    if ($fields -contains 'dcIp') {
+        if ($request.dcIp -isnot [string] -or
+            $request.dcIp -notmatch '\A172\.16\.0\.(?:[2-9]|10[1-9]|1[1-9][0-9]|2[0-4][0-9]|25[0-4])\z') {
+            throw 'dcIp must be in 172.16.0.2-9 or 172.16.0.101-254. Addresses .10-.100 are reserved for DHCP.'
+        }
+        $dcIp = $request.dcIp
+    }
     switch ($ScenarioName) {
+        'bootstrap' {
+            Assert-LabFields $fields @() 'bootstrap request'
+            return @{}
+        }
         'ad' {
-            Assert-LabFields $fields @('domainName', 'netBiosName', 'memberCount') 'AD request'
+            Assert-LabFields $fields @('domainName', 'netBiosName', 'memberCount', 'vmPrefix', 'dcIp') 'AD request'
             $domainName = 'corp.lab.internal'
             $netBiosName = 'CORP'
             $memberCount = 2
@@ -156,10 +231,10 @@ function ConvertFrom-LabScenarioRequest {
                 }
                 $memberCount = [int]$request.memberCount
             }
-            return @{ DomainName = $domainName; NetBiosName = $netBiosName; MemberCount = $memberCount }
+            return @{ DomainName = $domainName; NetBiosName = $netBiosName; MemberCount = $memberCount; VmPrefix = $vmPrefix; DcIp = $dcIp }
         }
         'web' {
-            Assert-LabFields $fields @('domainName', 'netBiosName') 'web request'
+            Assert-LabFields $fields @('domainName', 'netBiosName', 'vmPrefix', 'dcIp') 'web request'
             $domainName = 'corp.lab.internal'
             $netBiosName = 'CORP'
             if ($fields -contains 'domainName') {
@@ -175,11 +250,26 @@ function ConvertFrom-LabScenarioRequest {
                 }
                 $netBiosName = $request.netBiosName
             }
-            return @{ DomainName = $domainName; NetBiosName = $netBiosName }
+            return @{ DomainName = $domainName; NetBiosName = $netBiosName; VmPrefix = $vmPrefix; DcIp = $dcIp }
         }
         'arc' {
-            Assert-LabFields $fields @() 'Arc request'
-            return @{}
+            Assert-LabFields $fields @('vmPrefix', 'vmNames') 'Arc request'
+            if ($fields -contains 'vmNames') {
+                if ($fields -contains 'vmPrefix') { throw 'Choose either vmPrefix or vmNames for Arc, not both.' }
+                if ($request.vmNames -isnot [System.Array] -or $request.vmNames.Count -lt 1 -or $request.vmNames.Count -gt 50) {
+                    throw 'vmNames must be an array of 1-50 explicit Windows guest names.'
+                }
+                foreach ($name in $request.vmNames) {
+                    if ($name -isnot [string] -or $name -notmatch '\A[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,13}[a-zA-Z0-9])?\z') {
+                        throw 'Each vmNames entry must contain 1-15 letters, digits, or internal hyphens, without wildcards.'
+                    }
+                }
+                if (@($request.vmNames | Sort-Object -Unique).Count -ne $request.vmNames.Count) {
+                    throw 'vmNames must not contain duplicate names.'
+                }
+                return @{ VMName = [string[]]$request.vmNames }
+            }
+            return @{ VmPrefix = $vmPrefix }
         }
     }
 }
@@ -243,6 +333,7 @@ public sealed class LabScenarioBridge {
     private Exception inputError;
     private string activePromptId;
     private string pendingPromptText = "";
+    private bool inputCancelled;
 
     public void Log(string text) { Enqueue(new LabHostEvent { Kind = "log", Text = text ?? "" }); }
     public void AppendPromptText(string text) { lock (gate) { pendingPromptText += text ?? ""; } }
@@ -259,21 +350,22 @@ public sealed class LabScenarioBridge {
     }
     public bool WaitForEvent(int milliseconds) { return eventSignal.WaitOne(milliseconds); }
     public string ReadLine(string prompt) {
+        string id = Guid.NewGuid().ToString("D").ToLowerInvariant();
+        ManualResetEvent signal;
         lock (gate) {
+            if (inputCancelled) throw new OperationCanceledException("Scenario input was cancelled.");
             if (String.IsNullOrEmpty(prompt)) prompt = pendingPromptText;
             pendingPromptText = "";
-        }
-        if (String.IsNullOrEmpty(prompt)) prompt = "Input required";
-        string id = Guid.NewGuid().ToString("D").ToLowerInvariant();
-        lock (gate) {
+            if (String.IsNullOrEmpty(prompt)) prompt = "Input required";
             activePromptId = id;
             inputValue = null;
             inputError = null;
-            inputSignal = new ManualResetEvent(false);
+            signal = new ManualResetEvent(false);
+            inputSignal = signal;
             events.Enqueue(new LabHostEvent { Kind = "prompt", Text = prompt ?? "", Id = id });
         }
         eventSignal.Set();
-        inputSignal.WaitOne();
+        signal.WaitOne();
         lock (gate) {
             string value = inputValue;
             Exception error = inputError;
@@ -284,8 +376,18 @@ public sealed class LabScenarioBridge {
             return value;
         }
     }
+    public void CancelInput() {
+        lock (gate) {
+            inputCancelled = true;
+            if (inputSignal != null) {
+                inputError = new OperationCanceledException("Scenario input was cancelled.");
+                inputSignal.Set();
+            }
+        }
+    }
     public void SubmitInput(string id, string value) {
         lock (gate) {
+            if (inputCancelled) throw new OperationCanceledException("Scenario input was cancelled.");
             if (inputSignal == null || activePromptId != id) throw new InvalidOperationException("The prompt is no longer active.");
             inputValue = value;
             inputSignal.Set();
@@ -495,16 +597,21 @@ function Invoke-LabScenarioRunner {
     $script:LabStatusLogs.Clear()
     $script:LabStatus = [ordered]@{
         status = 'starting'; percent = -1; activity = $ScenarioName
+        stepIndex = -1; stepCount = 0; stepMessage = ''
         message = 'Preparing the scenario runner.'; logs = @(); prompt = $null; processId = $PID
+        supportsCancellation = $true
     }
     $mutex = $null
     $mutexOwned = $false
+    $activeRecordPath = Join-Path (Split-Path -Parent $runDirectory) 'active-run.json'
+    $activeRecordPublished = $false
     $powerShell = $null
     $runspace = $null
     $bridge = $null
     $hostObject = $null
     $async = $null
     $activePrompt = $null
+    $cancelPath = Join-Path $runDirectory 'cancel.json'
     try {
         if (-not (Test-Path -LiteralPath $runDirectory -PathType Container)) {
             throw "Run directory does not exist: $runDirectory."
@@ -521,14 +628,29 @@ function Invoke-LabScenarioRunner {
         $mutex = [System.Threading.Mutex]::new($false, $mutexName)
         try { $mutexOwned = $mutex.WaitOne(0) }
         catch [System.Threading.AbandonedMutexException] { $mutexOwned = $true }
-        if (-not $mutexOwned) { throw 'Another lab scenario is already running on this host.' }
+        if (-not $mutexOwned) {
+            $script:LabStatus.blockedByActiveRun = $true
+            throw 'Another lab scenario is already running on this host.'
+        }
+        $activeRecord = @{
+            runId = $RunIdentifier
+            scenario = $ScenarioName
+            started = [math]::Floor(([DateTime]::UtcNow - [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)).TotalMilliseconds)
+        }
+        Write-LabJsonFile -Path $activeRecordPath -Json (ConvertTo-Json $activeRecord)
+        $activeRecordPublished = $true
 
+        if (Test-LabCancellationRequest -Path $cancelPath -RunIdentifier $RunIdentifier) {
+            Complete-LabPreStartCancellation
+            return 2
+        }
         $requestPath = Join-Path $runDirectory 'request.json'
         if (-not (Test-Path -LiteralPath $requestPath -PathType Leaf)) { throw 'Required request.json is missing.' }
         $requestJson = [System.IO.File]::ReadAllText($requestPath)
         $parameters = ConvertFrom-LabScenarioRequest -Json $requestJson -ScenarioName $ScenarioName
 
         $scriptFiles = @{
+            bootstrap = 'Initialize-Lab.ps1'
             ad = 'Deploy-ADScenario.ps1'
             web = 'Deploy-WebSqlScenario.ps1'
             arc = 'Deploy-ArcScenario.ps1'
@@ -556,16 +678,26 @@ function Invoke-LabScenarioRunner {
         if (Test-Path -LiteralPath $responsePath -PathType Leaf) { Remove-Item -LiteralPath $responsePath -Force }
         Write-LabStatus $script:LabStatus
 
-        $script:LabStatus.message = 'Starting the native Windows credential dialog for the lab guest password.'
-        Write-LabStatus $script:LabStatus
-        $credential = Read-LabNativeCredential
-        if ($null -eq $credential) {
-            $script:LabStatus.status = 'cancelled'
-            $script:LabStatus.message = 'Credential entry was cancelled. No scenario was started.'
+        if ($ScenarioName -ne 'bootstrap') {
+            if (Test-LabCancellationRequest -Path $cancelPath -RunIdentifier $RunIdentifier) {
+                Complete-LabPreStartCancellation
+                return 2
+            }
+            $script:LabStatus.message = 'Starting the native Windows credential dialog for the lab guest password.'
             Write-LabStatus $script:LabStatus
-            return 2
+            $credential = Read-LabNativeCredential
+            if (Test-LabCancellationRequest -Path $cancelPath -RunIdentifier $RunIdentifier) {
+                Complete-LabPreStartCancellation
+                return 2
+            }
+            if ($null -eq $credential) {
+                $script:LabStatus.status = 'cancelled'
+                $script:LabStatus.message = 'Credential entry was cancelled. No scenario was started.'
+                Write-LabStatus $script:LabStatus
+                return 2
+            }
+            $parameters.Password = $credential.Password
         }
-        $parameters.Password = $credential.Password
 
         Initialize-LabScenarioHostTypes
         $bridge = [LabScenarioBridge]::new()
@@ -576,6 +708,10 @@ function Invoke-LabScenarioRunner {
         $powerShell.Runspace = $runspace
         [void]$powerShell.AddCommand($scenarioPath)
         foreach ($name in $parameters.Keys) { [void]$powerShell.AddParameter($name, $parameters[$name]) }
+        if (Test-LabCancellationRequest -Path $cancelPath -RunIdentifier $RunIdentifier) {
+            Complete-LabPreStartCancellation
+            return 2
+        }
         $output = [System.Management.Automation.PSDataCollection[System.Management.Automation.PSObject]]::new()
         $async = Start-LabPowerShellInvocation -PowerShell $powerShell -Output $output
         $script:LabStatus.status = 'running'
@@ -592,16 +728,42 @@ function Invoke-LabScenarioRunner {
         $lastHeartbeat = [DateTime]::UtcNow
         $confirmationDeclined = $false
         $scenarioErrors = 0
-        while (-not $async.IsCompleted) {
+        $stopAsync = $null
+        $stopRequested = $false
+        while (-not $async.IsCompleted -or ($stopAsync -and -not $stopAsync.IsCompleted)) {
+            if (-not $stopRequested -and -not $async.IsCompleted -and
+                (Test-LabCancellationRequest -Path $cancelPath -RunIdentifier $RunIdentifier)) {
+                if (-not $async.IsCompleted) {
+                    $script:LabStatus.status = 'stopping'
+                    $script:LabStatus.prompt = $null
+                    $script:LabStatus.message = 'Stopping the scenario. Guest installers may continue running.'
+                    Write-LabStatus $script:LabStatus
+                    try {
+                        $stopAsync = $powerShell.BeginStop($null, $null)
+                    }
+                    catch {
+                        if (-not ($_.Exception.InnerException -is [System.Management.Automation.InvalidPowerShellStateException] -and
+                            $async.IsCompleted -and $powerShell.InvocationStateInfo.State -in @(
+                            [System.Management.Automation.PSInvocationState]::Completed,
+                            [System.Management.Automation.PSInvocationState]::Failed))) { throw }
+                    }
+                    if ($stopAsync) {
+                        $stopRequested = $true
+                        $bridge.CancelInput()
+                        $activePrompt = $null
+                        $activePromptStarted = $null
+                    }
+                }
+            }
             foreach ($event in $bridge.Drain()) {
                 switch ($event.Kind) {
                     'log' { Add-LabLog $event.Text }
                     'progress' {
-                        $script:LabStatus.status = 'running'
+                        if (-not $stopRequested) { $script:LabStatus.status = 'running' }
                         Set-LabProgressState -ScenarioName $ScenarioName -Event $event
-                        Write-LabStatus $script:LabStatus
                     }
                     'prompt' {
+                        if ($stopRequested) { break }
                         if ($event.Text -match '(?i)\b(password|passphrase|secret|credential|token)\b') {
                             $bridge.RejectInput($event.Id, 'Secret prompts are not supported; use the native credential dialog.')
                             throw 'A secret prompt was requested by the scenario; no input was sent.'
@@ -620,8 +782,9 @@ function Invoke-LabScenarioRunner {
                 $outputIndex++
             }
             while ($errorIndex -lt $powerShell.Streams.Error.Count) {
-                Add-LabLog ("ERROR: " + $powerShell.Streams.Error[$errorIndex].ToString())
-                $scenarioErrors++
+                $errorRecord = $powerShell.Streams.Error[$errorIndex]
+                Add-LabLog ("ERROR: " + $errorRecord.ToString())
+                if (-not ($stopRequested -and (Test-LabExpectedStopException $errorRecord.Exception))) { $scenarioErrors++ }
                 $errorIndex++
             }
             while ($warningIndex -lt $powerShell.Streams.Warning.Count) {
@@ -636,11 +799,16 @@ function Invoke-LabScenarioRunner {
                 Add-LabLog ("DEBUG: " + $powerShell.Streams.Debug[$debugIndex].Message)
                 $debugIndex++
             }
-            if ($activePrompt -and (Test-Path -LiteralPath $responsePath -PathType Leaf)) {
+            if (-not $stopRequested -and $activePrompt -and (Test-Path -LiteralPath $responsePath -PathType Leaf)) {
                 $responseDeadline = [DateTime]::UtcNow.AddSeconds(10)
                 $response = $null
                 $responseError = $null
+                $responseInterrupted = $false
                 while ($null -eq $response -and [DateTime]::UtcNow -lt $responseDeadline) {
+                    if (Test-LabCancellationRequest -Path $cancelPath -RunIdentifier $RunIdentifier) {
+                        $responseInterrupted = $true
+                        break
+                    }
                     try {
                         $responseJson = [System.IO.File]::ReadAllText($responsePath)
                         $candidate = ConvertFrom-Json -InputObject $responseJson -ErrorAction Stop
@@ -658,6 +826,7 @@ function Invoke-LabScenarioRunner {
                         Start-Sleep -Milliseconds 250
                     }
                 }
+                if ($responseInterrupted) { continue }
                 if ($null -eq $response) { throw "Could not read a complete matching response.json within 10 seconds: $($responseError.Exception.Message)" }
                 if ($ScenarioName -eq 'arc' -and $response.value -ine 'yes') { $confirmationDeclined = $true }
                 Remove-Item -LiteralPath $responsePath -Force
@@ -672,15 +841,27 @@ function Invoke-LabScenarioRunner {
             if ($activePromptStarted -and $activePromptStarted.Elapsed.TotalMinutes -ge 30) {
                 throw 'The Read-Host prompt timed out after 30 minutes.'
             }
-            if (-not $async.IsCompleted) {
+            if (-not $async.IsCompleted -or ($stopAsync -and -not $stopAsync.IsCompleted)) {
                 [void]$bridge.WaitForEvent(200)
                 if (([DateTime]::UtcNow - $lastHeartbeat).TotalSeconds -ge 1) {
+                    if ($stopRequested) {
+                        $script:LabStatus.status = 'stopping'
+                        $script:LabStatus.prompt = $null
+                        $script:LabStatus.message = 'Stopping the scenario. Guest installers may continue running.'
+                    }
                     Write-LabStatus $script:LabStatus
                     $lastHeartbeat = [DateTime]::UtcNow
                 }
             }
         }
-        [void]$powerShell.EndInvoke($async)
+        $stopError = $null
+        if ($stopRequested) {
+            try { $powerShell.EndStop($stopAsync) }
+            catch { $stopError = $_ }
+        }
+        $invokeError = $null
+        try { [void]$powerShell.EndInvoke($async) }
+        catch { $invokeError = $_ }
         foreach ($event in $bridge.Drain()) {
             if ($event.Kind -eq 'log') { Add-LabLog $event.Text }
             elseif ($event.Kind -eq 'progress') {
@@ -692,20 +873,35 @@ function Invoke-LabScenarioRunner {
             $outputIndex++
         }
         while ($errorIndex -lt $powerShell.Streams.Error.Count) {
-            Add-LabLog ("ERROR: " + $powerShell.Streams.Error[$errorIndex].ToString())
-            $scenarioErrors++
+            $errorRecord = $powerShell.Streams.Error[$errorIndex]
+            Add-LabLog ("ERROR: " + $errorRecord.ToString())
+            if (-not ($stopRequested -and (Test-LabExpectedStopException $errorRecord.Exception))) { $scenarioErrors++ }
             $errorIndex++
         }
         foreach ($stream in @(
-            @{ Name = 'Warning'; Items = $powerShell.Streams.Warning },
-            @{ Name = 'Verbose'; Items = $powerShell.Streams.Verbose },
-            @{ Name = 'Debug'; Items = $powerShell.Streams.Debug }
+            @{ Name = 'Warning'; Items = $powerShell.Streams.Warning; Index = $warningIndex },
+            @{ Name = 'Verbose'; Items = $powerShell.Streams.Verbose; Index = $verboseIndex },
+            @{ Name = 'Debug'; Items = $powerShell.Streams.Debug; Index = $debugIndex }
         )) {
-            foreach ($item in $stream.Items) { Add-LabLog ("$($stream.Name.ToUpperInvariant()): " + $item.Message) }
+            for ($index = $stream.Index; $index -lt $stream.Items.Count; $index++) {
+                Add-LabLog ("$($stream.Name.ToUpperInvariant()): " + $stream.Items[$index].Message)
+            }
         }
+        $pipelineStopped = $stopRequested -and $powerShell.InvocationStateInfo.State -eq [System.Management.Automation.PSInvocationState]::Stopped
+        if ($stopError -and -not ($pipelineStopped -and (Test-LabExpectedStopException $stopError.Exception))) { throw $stopError }
+        if ($invokeError -and -not ($pipelineStopped -and (Test-LabExpectedStopException $invokeError.Exception))) { throw $invokeError }
+        $stateReason = $powerShell.InvocationStateInfo.Reason
+        if ($stateReason -and -not ($pipelineStopped -and (Test-LabExpectedStopException $stateReason))) { throw $stateReason }
         if ($scenarioErrors -gt 0) { throw "Scenario reported $scenarioErrors error(s); it is not marked successful." }
         if ($hostObject.ExitRequested -and $hostObject.ExitCode -ne 0) {
             throw "Scenario requested exit code $($hostObject.ExitCode)."
+        }
+        if ($pipelineStopped) {
+            $script:LabStatus.status = 'cancelled'
+            $script:LabStatus.prompt = $null
+            $script:LabStatus.message = 'Scenario stopped. Existing guests and disks were retained; guest installers may continue running.'
+            Write-LabStatus $script:LabStatus
+            return 2
         }
         if ($powerShell.HadErrors) { throw 'Scenario completed with PowerShell errors.' }
         if ($confirmationDeclined -and (Test-LabArcConfirmationDeclined -Response $response.value -Logs $script:LabStatusLogs.ToArray())) {
@@ -724,12 +920,10 @@ function Invoke-LabScenarioRunner {
     }
     catch {
         $message = $_.Exception.Message
-        if ($bridge -and $activePrompt) {
-            $bridge.RejectInput($activePrompt, 'The prompt response could not be accepted.')
-        }
+        if ($bridge) { $bridge.CancelInput() }
         if ($powerShell -and $async -and -not $async.IsCompleted) {
             try { $powerShell.Stop() }
-            catch { [Console]::Error.WriteLine("Unable to stop the failed scenario pipeline: $($_.Exception.Message)") }
+            catch { $message += " Unable to stop the failed scenario pipeline: $($_.Exception.Message)" }
         }
         $script:LabStatusLogs.Add("ERROR: $message")
         while ($script:LabStatusLogs.Count -gt 200) { $script:LabStatusLogs.RemoveAt(0) }
@@ -750,10 +944,54 @@ function Invoke-LabScenarioRunner {
         return 1
     }
     finally {
-        if ($powerShell) { $powerShell.Dispose() }
-        if ($runspace) { $runspace.Dispose() }
-        if ($mutexOwned -and $mutex) { $mutex.ReleaseMutex() }
-        if ($mutex) { $mutex.Dispose() }
+        try {
+            try {
+                if ($powerShell) { $powerShell.Dispose() }
+            }
+            finally {
+                if ($runspace) { $runspace.Dispose() }
+            }
+        }
+        catch {
+            $script:LabStatus.status = 'failed'
+            $script:LabStatus.prompt = $null
+            $script:LabStatus.message = "Could not dispose the scenario pipeline or runspace: $($_.Exception.Message)"
+            try { Write-LabStatus $script:LabStatus }
+            catch { Write-LabFailureStatus $script:LabStatus }
+            throw
+        }
+        finally {
+            try {
+                if ($activeRecordPublished) {
+                    Invoke-LabFileOperation -Path $activeRecordPath -Action { [System.IO.File]::Delete($activeRecordPath) }
+                }
+            }
+            catch {
+                $script:LabStatus.status = 'failed'
+                $script:LabStatus.message = "Could not clear the active build record: $($_.Exception.Message)"
+                try { Write-LabStatus $script:LabStatus }
+                catch { Write-LabFailureStatus $script:LabStatus }
+                throw
+            }
+            finally {
+                try {
+                    try {
+                        if ($mutexOwned -and $mutex) { $mutex.ReleaseMutex() }
+                    }
+                    finally {
+                        if ($mutex) { $mutex.Dispose() }
+                    }
+                }
+                catch {
+                    $script:LabStatus.status = 'failed'
+                    $script:LabStatus.prompt = $null
+                    $script:LabStatus.message = "Could not release the runner mutex: $($_.Exception.Message)"
+                    try { Write-LabStatus $script:LabStatus }
+                    catch { Write-LabFailureStatus $script:LabStatus }
+                    throw
+                }
+            }
+        }
     }
 }
 

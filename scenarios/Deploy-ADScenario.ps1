@@ -4,8 +4,8 @@
 .DESCRIPTION
     Creates one domain controller and one or more domain-joined member servers
     as nested VMs. Run it on the lab host in an elevated Windows PowerShell session.
-    Uses what HostConfig.ps1 already created: Nat-Switch, the 172.16.0.0/24 DHCP
-    scope and the Windows Server 2025 evaluation ISO.
+    Uses the host's Nat-Switch and 172.16.0.0/24 DHCP scope, and the reusable
+    base disk prepared by Initialize-Lab.ps1.
 .EXAMPLE
     .\Deploy-ADScenario.ps1 -MemberCount 2
 #>
@@ -17,19 +17,20 @@ param(
     [ValidateLength(1, 15)][string]$NetBiosName = 'CORP',
     [ValidateRange(1, 4)][int]$MemberCount = 2,
     [Parameter(Mandatory)][securestring]$Password,
-    [string]$IsoPath = 'F:\VMS\ISO\WindowsServer2025Eval.iso',
     [string]$BaseVhd = 'F:\VMS\Templates\WS2025-Base.vhdx',
     [string]$DiskPath = 'F:\VMS\Disks',
     [string]$SwitchName = 'Nat-Switch',
     [string]$DcIp = '172.16.0.5',
     [string]$Gateway = '172.16.0.1',
     [string]$DnsForwarder = '168.63.129.16',
-    [string]$DhcpScope = '172.16.0.0'
+    [string]$DhcpScope = '172.16.0.0',
+    [ValidatePattern('\A[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,7}[a-zA-Z0-9])?\z')][string]$VmPrefix = 'LAB'
 )
 
 $ErrorActionPreference = 'Stop'
-$dcName = 'LAB-DC01'
-$members = 1..$MemberCount | ForEach-Object { 'LAB-SRV{0:d2}' -f $_ }
+$VmPrefix = $VmPrefix.ToUpperInvariant()
+$dcName = "$VmPrefix-DC01"
+$members = 1..$MemberCount | ForEach-Object { '{0}-SRV{1:d2}' -f $VmPrefix, $_ }
 $localCred = New-Object System.Management.Automation.PSCredential ('Administrator', $Password)
 $domainCred = New-Object System.Management.Automation.PSCredential ("$NetBiosName\Administrator", $Password)
 $labActivity = 'Active Directory lab'
@@ -48,41 +49,6 @@ function Get-GuestWaitMessage ([string]$LastError) {
         '*remote session might have ended*' { 'The guest may be starting, restarting, or not ready for PowerShell Direct.'; break }
         default { 'The guest is not ready yet.' }
     }
-}
-
-function New-BaseVhd {
-    # install.wim is already generalized, so no Sysprep is needed
-    Write-Host 'Building the base disk from the ISO...'
-    New-Item -Path (Split-Path $BaseVhd) -ItemType Directory -Force | Out-Null
-    $building = $BaseVhd -replace '\.vhdx$', '.building.vhdx'
-    Remove-Item -Path $building -Force -ErrorAction SilentlyContinue
-    $iso = Mount-DiskImage -ImagePath $IsoPath -PassThru
-    try {
-        $wim = '{0}:\sources\install.wim' -f ($iso | Get-Volume).DriveLetter
-        $image = Get-WindowsImage -ImagePath $wim |
-            Where-Object ImageName -Like '*Datacenter*Desktop Experience*' | Select-Object -First 1
-        if (-not $image) { throw "No Datacenter (Desktop Experience) image found in $wim" }
-
-        New-VHD -Path $building -SizeBytes 80GB -Dynamic | Out-Null
-        try {
-            $disk = Mount-VHD -Path $building -Passthru | Get-Disk
-            $disk | Initialize-Disk -PartitionStyle GPT
-            $efi = $disk | New-Partition -Size 260MB -AssignDriveLetter
-            $efi | Format-Volume -FileSystem FAT32 -Confirm:$false | Out-Null
-            $os = $disk | New-Partition -UseMaximumSize -AssignDriveLetter
-            $os | Format-Volume -FileSystem NTFS -Confirm:$false | Out-Null
-
-            Expand-WindowsImage -ImagePath $wim -Index $image.ImageIndex -ApplyPath "$($os.DriveLetter):\" | Out-Null
-            & bcdboot.exe "$($os.DriveLetter):\Windows" /s "$($efi.DriveLetter):" /f UEFI | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "bcdboot failed with exit code $LASTEXITCODE" }
-            $efi | Set-Partition -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
-        }
-        finally { Dismount-VHD -Path $building }
-    }
-    finally { Dismount-DiskImage -ImagePath $IsoPath | Out-Null }
-    # Renamed only when complete, so a failed build is never reused
-    Move-Item -Path $building -Destination $BaseVhd
-    Set-ItemProperty -Path $BaseVhd -Name IsReadOnly -Value $true
 }
 
 function New-LabGuest ([string]$Name) {
@@ -221,15 +187,71 @@ $cleanup = {
     Remove-Item -LiteralPath $done, 'C:\Windows\Setup\Scripts\HyperVLabFirstLogon.cmd' -Force -ErrorAction Stop
 }
 
+function Assert-LabDcAddress ([string]$DcIp, [string]$DcName, [string]$DhcpScope, [string]$Gateway) {
+    $address = $null
+    if (-not [System.Net.IPAddress]::TryParse($DcIp, [ref]$address) -or
+        $address.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork -or $DcIp -cne $address.ToString()) {
+        throw 'DcIp must be a valid IPv4 address in standard dotted-decimal form.'
+    }
+    $scope = Get-DhcpServerv4Scope -ScopeId $DhcpScope
+    $ipBytes = $address.GetAddressBytes()
+    $scopeBytes = ([System.Net.IPAddress]$DhcpScope).GetAddressBytes()
+    $maskBytes = ([System.Net.IPAddress]$scope.SubnetMask).GetAddressBytes()
+    [byte[]]$broadcastBytes = @(0, 0, 0, 0)
+    for ($index = 0; $index -lt 4; $index++) {
+        if (($ipBytes[$index] -band $maskBytes[$index]) -ne $scopeBytes[$index]) {
+            throw "DcIp $DcIp is outside DHCP scope $DhcpScope."
+        }
+        $broadcastBytes[$index] = $scopeBytes[$index] -bor (255 -bxor $maskBytes[$index])
+    }
+    $ipNumber = [uint32]0
+    foreach ($octet in $ipBytes) { $ipNumber = $ipNumber * 256 + $octet }
+    $startNumber = [uint32]0
+    foreach ($octet in ([System.Net.IPAddress]$scope.StartRange).GetAddressBytes()) { $startNumber = $startNumber * 256 + $octet }
+    $endNumber = [uint32]0
+    foreach ($octet in ([System.Net.IPAddress]$scope.EndRange).GetAddressBytes()) { $endNumber = $endNumber * 256 + $octet }
+    if (($ipNumber -ge $startNumber -and $ipNumber -le $endNumber) -or
+        $DcIp -eq $Gateway -or $DcIp -eq $DhcpScope -or
+        $DcIp -eq ([System.Net.IPAddress]::new($broadcastBytes)).ToString()) {
+        throw "DcIp $DcIp must be a usable address outside the DHCP lease range and different from the gateway."
+    }
+    $otherDc = @(foreach ($vm in @(Get-VM | Where-Object Name -NE $DcName)) {
+        Get-VMNetworkAdapter -VMName $vm.Name | Where-Object { $_.IPAddresses -contains $DcIp }
+    })
+    if ($otherDc -or (Get-NetIPAddress -AddressFamily IPv4 | Where-Object IPAddress -EQ $DcIp)) {
+        throw "DcIp $DcIp is already reported in use on this host. Choose a unique address for this environment."
+    }
+}
+
 ### Checks ###
 Show-LabProgress -Completed 0 -Total 6 -Message 'Checking for existing lab guests'
+if (-not (Test-Path -LiteralPath $BaseVhd -PathType Leaf)) {
+    throw "Base disk not found at $BaseVhd. Run Bootstrap lab in the launcher or Initialize-Lab.ps1 first."
+}
+if (-not (Get-VMSwitch -Name $SwitchName -ErrorAction SilentlyContinue)) { throw "Switch $SwitchName not found." }
+Assert-LabDcAddress -DcIp $DcIp -DcName $dcName -DhcpScope $DhcpScope -Gateway $Gateway
 $existing = Get-VM | Where-Object Name -In $members
 if ($existing) { throw "These VMs already exist: $($existing.Name -join ', '). Remove them and their disks first." }
 $dcExists = [bool](Get-VM | Where-Object Name -EQ $dcName)
+foreach ($name in @($members) + @($dcName)) {
+    if (($name -ne $dcName -or -not $dcExists) -and (Test-Path -LiteralPath (Join-Path $DiskPath "$name.vhdx"))) {
+        throw "Disk for $name already exists; it will not be changed."
+    }
+}
+if ($dcExists) {
+    $existingDomain = Invoke-Command -VMName $dcName -Credential $domainCred -ScriptBlock {
+        Get-ADDomain -ErrorAction Stop | Select-Object DNSRoot, NetBIOSName
+    }
+    if ($existingDomain.DNSRoot -ne $DomainName -or $existingDomain.NetBIOSName -ne $NetBiosName) {
+        throw "$dcName is not the expected $DomainName ($NetBiosName) domain."
+    }
+    if (-not (Get-VMNetworkAdapter -VMName $dcName | Where-Object { $_.IPAddresses -contains $DcIp -and $_.SwitchName -eq $SwitchName })) {
+        throw "$dcName does not report the selected DC IP $DcIp on $SwitchName. Check the environment before continuing."
+    }
+}
 
 ### 1. Base disk ###
-Show-LabProgress -Completed 1 -Total 6 -Message 'Preparing the base disk'
-if (-not (Test-Path $BaseVhd)) { New-BaseVhd }
+Show-LabProgress -Completed 1 -Total 6 -Message 'Using the prepared base disk'
 
 ### 2. Domain controller ###
 Show-LabProgress -Completed 2 -Total 6 -Message 'Preparing the domain controller'
@@ -301,7 +323,7 @@ Show-LabProgress -Completed 3 -Total 6 -Message 'Configuring DNS and DHCP'
 Invoke-Command -VMName $dcName -Credential $domainCred -ScriptBlock {
     Set-DnsServerForwarder -IPAddress $using:DnsForwarder
 }
-Set-DhcpServerv4OptionValue -ScopeId $DhcpScope -DnsServer $DcIp -DnsDomain $DomainName -Force
+Write-Host "Guests in $VmPrefix will use $DcIp for DNS. Shared DHCP options are unchanged."
 
 ### 4. Member servers ###
 Show-LabProgress -Completed 4 -Total 6 -Message 'Creating and joining member servers'
@@ -310,6 +332,12 @@ foreach ($name in $members) {
     Wait-Guest -Name $name -Credential $localCred -Test { $true } -InitialSetup
     Write-Host "  ${name}: checking first-sign-in cleanup..."
     Invoke-Command -VMName $name -Credential $localCred -ScriptBlock $cleanup
+    Invoke-Command -VMName $name -Credential $localCred -ScriptBlock {
+        $ErrorActionPreference = 'Stop'
+        $nic = Get-NetAdapter | Where-Object Status -EQ 'Up' | Select-Object -First 1
+        Set-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -ServerAddresses $using:DcIp
+        Clear-DnsClientCache
+    }
 }
 foreach ($name in $members) {
     Wait-Guest -Name $name -Credential $localCred -Arguments $DomainName -Test {
@@ -335,11 +363,55 @@ Invoke-Command -VMName $dcName -Credential $domainCred -ScriptBlock {
     New-ADOrganizationalUnit -Name 'Lab' -Path $root
     'Users', 'Groups', 'Servers' | ForEach-Object { New-ADOrganizationalUnit -Name $_ -Path "OU=Lab,$root" }
 
-    New-ADGroup -Name 'Lab Users' -GroupScope Global -Path "OU=Groups,OU=Lab,$root"
-    foreach ($user in 'anna', 'nikos', 'maria') {
-        New-ADUser -Name $user -SamAccountName $user -UserPrincipalName "$user@$using:DomainName" `
+    $company = 'Helios Business Services SA'
+    $address = @{
+        Company = $company; Office = 'Athens HQ'; StreetAddress = '24 Helios Avenue'
+        City = 'Athens'; State = 'Attica'; PostalCode = '10563'; Country = 'GR'
+    }
+    $departments = @(
+        @{ Name = 'IT'; SamAccountName = 'LAB-IT'; Manager = 'nikos.papadopoulos' }
+        @{ Name = 'Finance'; SamAccountName = 'LAB-FINANCE'; Manager = 'maria.georgiou' }
+        @{ Name = 'Human Resources'; SamAccountName = 'LAB-HR'; Manager = 'anna.konstantinou' }
+        @{ Name = 'Sales'; SamAccountName = 'LAB-SALES'; Manager = 'sofia.andreou' }
+        @{ Name = 'Operations'; SamAccountName = 'LAB-OPERATIONS'; Manager = 'katerina.alexiou' }
+    )
+    $sampleUsers = @(
+        @{ GivenName = 'Nikos'; Surname = 'Papadopoulos'; SamAccountName = 'nikos.papadopoulos'; Department = 'IT'; Title = 'IT Manager' }
+        @{ GivenName = 'Eleni'; Surname = 'Dimitriou'; SamAccountName = 'eleni.dimitriou'; Department = 'IT'; Title = 'IT Support Specialist' }
+        @{ GivenName = 'Maria'; Surname = 'Georgiou'; SamAccountName = 'maria.georgiou'; Department = 'Finance'; Title = 'Finance Manager' }
+        @{ GivenName = 'Georgios'; Surname = 'Nikolaou'; SamAccountName = 'georgios.nikolaou'; Department = 'Finance'; Title = 'Financial Analyst' }
+        @{ GivenName = 'Anna'; Surname = 'Konstantinou'; SamAccountName = 'anna.konstantinou'; Department = 'Human Resources'; Title = 'HR Manager' }
+        @{ GivenName = 'Dimitris'; Surname = 'Ioannou'; SamAccountName = 'dimitris.ioannou'; Department = 'Human Resources'; Title = 'Recruitment Specialist' }
+        @{ GivenName = 'Sofia'; Surname = 'Andreou'; SamAccountName = 'sofia.andreou'; Department = 'Sales'; Title = 'Sales Manager' }
+        @{ GivenName = 'Kostas'; Surname = 'Pappas'; SamAccountName = 'kostas.pappas'; Department = 'Sales'; Title = 'Account Executive' }
+        @{ GivenName = 'Katerina'; Surname = 'Alexiou'; SamAccountName = 'katerina.alexiou'; Department = 'Operations'; Title = 'Operations Manager' }
+        @{ GivenName = 'Panagiotis'; Surname = 'Vasileiou'; SamAccountName = 'panagiotis.vasileiou'; Department = 'Operations'; Title = 'Service Coordinator' }
+    )
+
+    New-ADGroup -Name 'Lab Users' -SamAccountName 'Lab Users' -GroupScope Global -GroupCategory Security `
+        -Description "All sample employees of $company (fictional lab)" -Path "OU=Groups,OU=Lab,$root"
+    $departmentGroups = @{}
+    foreach ($department in $departments) {
+        New-ADGroup -Name "Lab - $($department.Name)" -SamAccountName $department.SamAccountName `
+            -GroupScope Global -GroupCategory Security -Description "$($department.Name) department at $company (fictional lab)" `
+            -Path "OU=Groups,OU=Lab,$root"
+        New-ADGroup -Name "Lab - $($department.Name) Managers" -SamAccountName "$($department.SamAccountName)-MGR" `
+            -GroupScope Global -GroupCategory Security -Description "$($department.Name) managers at $company (fictional lab)" `
+            -Path "OU=Groups,OU=Lab,$root"
+        $departmentGroups[$department.Name] = $department.SamAccountName
+    }
+    foreach ($user in $sampleUsers) {
+        $displayName = "$($user.GivenName) $($user.Surname)"
+        $email = "$($user.SamAccountName)@$using:DomainName"
+        New-ADUser @address -Name $displayName -GivenName $user.GivenName -Surname $user.Surname -DisplayName $displayName `
+            -SamAccountName $user.SamAccountName -UserPrincipalName $email -EmailAddress $email `
+            -Department $user.Department -Title $user.Title -Description "Fictional lab employee of $company" `
             -Path "OU=Users,OU=Lab,$root" -AccountPassword $using:Password -Enabled $true
-        Add-ADGroupMember -Identity 'Lab Users' -Members $user
+        Add-ADGroupMember -Identity 'Lab Users' -Members $user.SamAccountName
+        Add-ADGroupMember -Identity $departmentGroups[$user.Department] -Members $user.SamAccountName
+    }
+    foreach ($department in $departments) {
+        Add-ADGroupMember -Identity "$($department.SamAccountName)-MGR" -Members $department.Manager
     }
     foreach ($server in $using:members) {
         Get-ADComputer -Identity $server | Move-ADObject -TargetPath "OU=Servers,OU=Lab,$root"

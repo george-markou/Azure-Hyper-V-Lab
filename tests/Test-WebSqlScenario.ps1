@@ -103,6 +103,101 @@ $adTokens = $null
 $adErrors = $null
 $adAst = [System.Management.Automation.Language.Parser]::ParseInput($adSource, [ref]$adTokens, [ref]$adErrors)
 if ($adErrors.Count) { throw $adErrors }
+$sampleCommand = $adAst.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.CommandAst] -and
+        $node.GetCommandName() -eq 'Invoke-Command' -and $node.Extent.Text -like '*New-ADUser*'
+}, $true)
+$sampleBlock = $sampleCommand.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.ScriptBlockExpressionAst] }
+if (-not $sampleBlock) { throw 'Missing AD sample directory setup.' }
+$sampleSetup = [scriptblock]::Create($sampleBlock.ScriptBlock.Extent.Text.TrimStart('{').TrimEnd('}').Replace('$using:', '$'))
+& {
+    param($sampleSetup)
+    $DomainName = 'demo.lab.internal'
+    $Password = ConvertTo-SecureString 'sample-fixture-only' -AsPlainText -Force
+    $members = @('DEMO-SRV01', 'DEMO-SRV02')
+    $testRoot = 'DC=demo,DC=lab,DC=internal'
+    $createdUsers = [System.Collections.Generic.List[object]]::new()
+    $createdGroups = [System.Collections.Generic.List[object]]::new()
+    $memberships = [System.Collections.Generic.List[object]]::new()
+    $failMembership = $false
+    function Get-ADDomain { [pscustomobject]@{ DistinguishedName = $testRoot } }
+    function New-ADOrganizationalUnit { param($Name, $Path) }
+    function New-ADGroup {
+        param($Name, $SamAccountName, $GroupScope, $GroupCategory, $Description, $Path)
+        $createdGroups.Add([pscustomobject]$PSBoundParameters)
+    }
+    function New-ADUser {
+        param($Name, $GivenName, $Surname, $DisplayName, $SamAccountName, $UserPrincipalName,
+            $EmailAddress, $Department, $Title, $Company, $Office, $StreetAddress, $City, $State,
+            $PostalCode, $Country, $Description, $Path, [securestring]$AccountPassword, [bool]$Enabled)
+        $createdUsers.Add([pscustomobject]$PSBoundParameters)
+    }
+    function Add-ADGroupMember {
+        param($Identity, [string[]]$Members)
+        if ($failMembership) { throw 'Simulated department membership failure' }
+        foreach ($member in $Members) { $memberships.Add([pscustomobject]@{ Identity = $Identity; Member = $member }) }
+    }
+    function Get-ADComputer { param($Identity) [pscustomobject]@{ Name = $Identity } }
+    function Move-ADObject { param([Parameter(ValueFromPipeline)]$InputObject, $TargetPath) }
+    function New-GPO { param($Name) }
+    function Set-GPRegistryValue { param($Name, $Key, $ValueName, $Type, $Value) }
+    function New-GPLink { param($Name, $Target) }
+
+    & $sampleSetup
+    if ($createdUsers.Count -ne 10 -or @($createdUsers.SamAccountName | Select-Object -Unique).Count -ne 10) {
+        throw 'The sample directory must contain exactly ten distinct employees.'
+    }
+    foreach ($user in $createdUsers) {
+        foreach ($field in 'GivenName', 'Surname', 'DisplayName', 'Department', 'Title', 'Company', 'Office',
+            'StreetAddress', 'City', 'State', 'PostalCode', 'Country', 'Description') {
+            if ([string]::IsNullOrWhiteSpace($user.$field)) { throw "Missing $field for $($user.SamAccountName)." }
+        }
+        if ($user.GivenName -notmatch '^[A-Za-z]+$' -or $user.Surname -notmatch '^[A-Za-z]+$' -or
+            $user.Name -ne "$($user.GivenName) $($user.Surname)" -or $user.DisplayName -ne $user.Name -or
+            $user.SamAccountName -notmatch '^[a-z]+\.[a-z]+$' -or $user.SamAccountName.Length -gt 20) {
+            throw 'Sample employees must have full Latin-letter names and valid firstname.surname usernames.'
+        }
+        if ($user.EmailAddress -ne "$($user.SamAccountName)@$DomainName" -or $user.UserPrincipalName -ne $user.EmailAddress -or
+            $user.Path -ne "OU=Users,OU=Lab,$testRoot" -or -not $user.Enabled -or $user.AccountPassword -ne $Password) {
+            throw 'Sample accounts did not retain the configured domain, user OU, password, or enabled state.'
+        }
+        if ($user.Country -ne 'GR' -or $user.PostalCode -notmatch '^\d{5}$' -or $user.Description -notlike '*Fictional*') {
+            throw 'Sample employees require a Greek postal address and explicit fictional-lab description.'
+        }
+    }
+    if (@($createdUsers.Company | Select-Object -Unique).Count -ne 1 -or $createdGroups.Count -ne 11 -or $memberships.Count -ne 25) {
+        throw 'Employees must share a company, with one common and ten department groups, and five additional manager memberships.'
+    }
+    foreach ($department in 'IT', 'Finance', 'Human Resources', 'Sales', 'Operations') {
+        $employees = @($createdUsers | Where-Object Department -EQ $department)
+        $group = @($createdGroups | Where-Object Name -EQ "Lab - $department")
+        $managerGroup = @($createdGroups | Where-Object Name -EQ "Lab - $department Managers")
+        $managers = @($employees | Where-Object Title -Like '*Manager')
+        if ($employees.Count -ne 2 -or $group.Count -ne 1 -or $managerGroup.Count -ne 1 -or $managers.Count -ne 1) {
+            throw "Missing employees, manager, or security groups for $department."
+        }
+        foreach ($employee in $employees) {
+            $assigned = @($memberships | Where-Object Member -EQ $employee.SamAccountName)
+            $expectedCount = if ($employee.Title -like '*Manager') { 3 } else { 2 }
+            if ($assigned.Count -ne $expectedCount -or $assigned.Identity -notcontains 'Lab Users' -or
+                $assigned.Identity -notcontains $group[0].SamAccountName) {
+                throw "Incorrect department memberships for $($employee.SamAccountName)."
+            }
+            if ($expectedCount -eq 3 -and $assigned.Identity -notcontains $managerGroup[0].SamAccountName) {
+                throw "Missing department manager membership for $($employee.SamAccountName)."
+            }
+        }
+    }
+    if (@($createdGroups | Where-Object {
+        $_.GroupScope -ne 'Global' -or $_.GroupCategory -ne 'Security' -or $_.Path -ne "OU=Groups,OU=Lab,$testRoot"
+    }).Count) { throw 'Sample groups must be global security groups in the lab Groups OU.' }
+
+    $failMembership = $true
+    try { & $sampleSetup; throw 'Membership failure was hidden.' }
+    catch { if ($_.Exception.Message -ne 'Simulated department membership failure') { throw } }
+} $sampleSetup
+Write-Host 'PASS: ten fictional Greek employee profiles, department security memberships, custom domain, and explicit failures'
 $adUnattend = $adAst.Find({
     param($node)
     $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$unattend'
@@ -283,6 +378,7 @@ function Invoke-Command {
         if ($script:failCleanup -eq $VMName) { throw 'Simulated cleanup failure' }
     }
     elseif ($ScriptBlock.ToString() -like '*Add-Computer*') { $script:events += "join:$VMName" }
+    elseif ($ScriptBlock.ToString() -like '*Set-DnsClientServerAddress*' -and $ScriptBlock.ToString() -notlike '*Install-ADDSForest*') { $script:events += "dns:$VMName" }
     else { $script:events += "promote:$VMName" }
 }
 $script:events = @()
@@ -303,7 +399,7 @@ if ($script:events -contains 'promote:LAB-DC01') { throw 'The domain controller 
 $script:events = @()
 $script:failCleanup = $null
 & $memberBlock
-if (($script:events -join ',') -ne 'create:LAB-SRV01,create:LAB-SRV02,first-login:LAB-SRV01,cleanup:LAB-SRV01,first-login:LAB-SRV02,cleanup:LAB-SRV02,join:LAB-SRV01,restart:LAB-SRV01,join:LAB-SRV02,restart:LAB-SRV02') {
+if (($script:events -join ',') -ne 'create:LAB-SRV01,create:LAB-SRV02,first-login:LAB-SRV01,cleanup:LAB-SRV01,dns:LAB-SRV01,first-login:LAB-SRV02,cleanup:LAB-SRV02,dns:LAB-SRV02,join:LAB-SRV01,restart:LAB-SRV01,join:LAB-SRV02,restart:LAB-SRV02') {
     throw 'Member first-logon cleanup ran out of order.'
 }
 $script:events = @()
@@ -314,3 +410,143 @@ if ($script:events -contains 'join:LAB-SRV01' -or $script:events -contains 'join
     throw 'A member was joined after first-logon cleanup failed.'
 }
 Write-Host 'PASS: AD guest cleanup happens before domain promotion or joining'
+
+foreach ($scenario in @($adAst, $ast)) {
+    $assignments = @($scenario.EndBlock.Statements | Where-Object {
+        $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+        $_.Left.Extent.Text -in '$VmPrefix', '$dcName', '$members', '$webName', '$sqlName'
+    } | ForEach-Object { $_.Extent.Text })
+    $resultExpression = if ($scenario -eq $adAst) { '@($dcName) + @($members)' } else { '@($dcName, $webName, $sqlName)' }
+    $getNames = [scriptblock]::Create($scenario.ParamBlock.Extent.Text + "`n" + ($assignments -join "`n") + "`n$resultExpression")
+    $defaultNames = @(& $getNames -Password $password)
+    $customNames = @(& $getNames -VmPrefix 'demo' -Password $password)
+    if ($defaultNames[0] -ne 'LAB-DC01' -or $customNames[0] -ne 'DEMO-DC01' -or
+        @($customNames | Where-Object { $_ -notlike 'DEMO-*' }).Count) { throw 'Environment names were not derived from the prefix.' }
+    $longNames = @(& $getNames -VmPrefix 'ABCDEFGHI' -Password $password)
+    if (@($longNames | Where-Object Length -GT 15).Count) { throw 'Generated guest name exceeds the Windows computer-name limit.' }
+    try { & $getNames -VmPrefix 'ABCDEFGHIJ' -Password $password; throw 'Overlong prefix accepted.' }
+    catch { if ($_.Exception.Message -eq 'Overlong prefix accepted.') { throw } }
+}
+Write-Host 'PASS: default and custom environment names respect Windows name limits'
+
+$networkFunction = $adAst.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-LabDcAddress'
+}, $true)
+& {
+    param($functionText)
+    . ([scriptblock]::Create($functionText))
+    function Get-DhcpServerv4Scope {
+        param($ScopeId)
+        [pscustomobject]@{ StartRange = '172.16.0.10'; EndRange = '172.16.0.100'; SubnetMask = '255.255.255.0' }
+    }
+    function Get-VM { [pscustomobject]@{ Name = 'LAB-DC01' } }
+    function Get-VMNetworkAdapter {
+        param($VMName)
+        [pscustomobject]@{ IPAddresses = @('172.16.0.5') }
+    }
+    function Get-NetIPAddress { param($AddressFamily) [pscustomobject]@{ IPAddress = '172.16.0.1' } }
+    Assert-LabDcAddress -DcIp '172.16.0.6' -DcName 'DEMO-DC01' -DhcpScope '172.16.0.0' -Gateway '172.16.0.1'
+    Assert-LabDcAddress -DcIp '172.16.0.5' -DcName 'LAB-DC01' -DhcpScope '172.16.0.0' -Gateway '172.16.0.1'
+    foreach ($ip in '172.16.0.5', '172.16.0.1', '172.16.0.0', '172.16.0.255', '172.16.0.10', '172.16.0.100', '172.16.1.6', '172.16.0.006', 'invalid') {
+        try {
+            Assert-LabDcAddress -DcIp $ip -DcName 'DEMO-DC01' -DhcpScope '172.16.0.0' -Gateway '172.16.0.1'
+            throw "Conflicting or invalid IP accepted: $ip"
+        }
+        catch { if ($_.Exception.Message -like 'Conflicting or invalid IP accepted:*') { throw } }
+    }
+} $networkFunction.Extent.Text
+Write-Host 'PASS: DC IP validation rejects reported collisions, DHCP leases, gateway, network and broadcast addresses'
+
+foreach ($scenario in @($adAst, $ast)) {
+    $dnsInvocation = $scenario.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Invoke-Command' -and
+        $node.Extent.Text -like '*Set-DnsClientServerAddress*' -and $node.Extent.Text -notlike '*Install-ADDSForest*'
+    }, $true)
+    $dnsBlock = $dnsInvocation.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.ScriptBlockExpressionAst] }
+    & {
+        param($blockText)
+        $DcIp = '172.16.0.6'
+        $script:guestDns = $null
+        function Get-NetAdapter { [pscustomobject]@{ Status = 'Up'; ifIndex = 4 } }
+        function Set-DnsClientServerAddress {
+            param($InterfaceIndex, $ServerAddresses)
+            if ($InterfaceIndex -ne 4) { throw 'Wrong guest adapter selected.' }
+            $script:guestDns = $ServerAddresses
+        }
+        function Clear-DnsClientCache {}
+        & ([scriptblock]::Create($blockText.Replace('$using:DcIp', '$DcIp').TrimStart('{').TrimEnd('}')))
+        if ($script:guestDns -ne '172.16.0.6') { throw 'Guest DNS does not use the selected environment DC.' }
+    } $dnsBlock.ScriptBlock.Extent.Text
+}
+$dnsStart = $adSource.IndexOf('### 3. DNS and DHCP:')
+$dnsEnd = $adSource.IndexOf('### 4. Member servers ###')
+& {
+    param($blockText)
+    $VmPrefix = 'DEMO'
+    $DcIp = '172.16.0.6'
+    function Show-LabProgress { param($Completed, $Total, $Message) }
+    function Invoke-Command { param($VMName, $Credential, $ScriptBlock) }
+    function Set-DhcpServerv4OptionValue { throw 'Shared DHCP options were changed.' }
+    & ([scriptblock]::Create($blockText))
+} $adSource.Substring($dnsStart, $dnsEnd - $dnsStart)
+Write-Host 'PASS: guests use environment DNS without changing shared DHCP options'
+
+foreach ($scenarioSource in @($adSource, $source)) {
+    $checkStart = if ($scenarioSource -eq $adSource) { $scenarioSource.IndexOf('### Checks ###') } else { $scenarioSource.IndexOf('Show-LabProgress -Completed 0') }
+    $checkEnd = if ($scenarioSource -eq $adSource) { $scenarioSource.IndexOf('### 1. Base disk ###') } else { $scenarioSource.IndexOf("Write-Host 'This scenario installs") }
+    & {
+        param($blockText)
+        $dcName = 'DEMO-DC01'
+        $members = @('DEMO-SRV01')
+        $webName = 'DEMO-WEB01'
+        $sqlName = 'DEMO-SQL01'
+        $DomainName = 'demo.lab.internal'
+        $NetBiosName = 'DEMO'
+        $SwitchName = 'Nat-Switch'
+        $DcIp = '172.16.0.6'
+        $DiskPath = $PSScriptRoot
+        $BaseVhd = 'base.vhdx'
+        $wrongDomain = $false
+        $wrongNetwork = $false
+        $diskCollision = $false
+        $missingBase = $false
+        function Show-LabProgress { param($Completed, $Total, $Message) }
+        function Assert-LabDcAddress { param($DcIp, $DcName, $DhcpScope, $Gateway) }
+        function Get-VMSwitch { param($Name) [pscustomobject]@{ Name = $Name } }
+        function Get-VM {
+            param($Name)
+            if (-not $Name -or $Name -eq 'DEMO-DC01') { [pscustomobject]@{ Name = 'DEMO-DC01'; State = 'Running' } }
+        }
+        function Test-Path { param($LiteralPath) ($LiteralPath -eq $BaseVhd -and -not $missingBase) -or $diskCollision }
+        function Get-VMNetworkAdapter {
+            param($VMName)
+            if ($VMName -ne 'DEMO-DC01') { throw 'Wrong environment DC was queried.' }
+            [pscustomobject]@{ IPAddresses = @('172.16.0.6'); SwitchName = $(if ($wrongNetwork) { 'Other' } else { 'Nat-Switch' }) }
+        }
+        function Invoke-Command {
+            param($VMName, $Credential, $ScriptBlock)
+            if ($VMName -ne 'DEMO-DC01') { throw 'Wrong environment DC was contacted.' }
+            [pscustomobject]@{ DNSRoot = $(if ($wrongDomain) { 'other.lab.internal' } else { 'demo.lab.internal' }); NetBIOSName = 'DEMO' }
+        }
+        $checks = [scriptblock]::Create($blockText)
+        & $checks
+        $missingBase = $true
+        try { & $checks; throw 'Missing base disk was accepted.' }
+        catch { if ($_.Exception.Message -notlike 'Base disk not found*') { throw } }
+        $missingBase = $false
+        $wrongDomain = $true
+        try { & $checks; throw 'Wrong domain was reused.' }
+        catch { if ($_.Exception.Message -notlike '*not the expected*domain*') { throw } }
+        $wrongDomain = $false
+        $wrongNetwork = $true
+        try { & $checks; throw 'Wrong DC network was reused.' }
+        catch { if ($_.Exception.Message -notlike '*does not report the selected DC IP*') { throw } }
+        $wrongNetwork = $false
+        $diskCollision = $true
+        try { & $checks; throw 'Existing guest disk was overwritten.' }
+        catch { if ($_.Exception.Message -notlike 'Disk for *already exists*') { throw } }
+    } $scenarioSource.Substring($checkStart, $checkEnd - $checkStart)
+}
+Write-Host 'PASS: AD and IIS/SQL preflight checks the prefixed DC, domain, switch, IP and guest disks'

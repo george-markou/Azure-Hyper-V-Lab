@@ -2,7 +2,7 @@
 .SYNOPSIS
     Creates an internal IIS and SQL Express lab using the existing AD lab.
 .DESCRIPTION
-    Creates LAB-WEB01 and LAB-SQL01 as domain-joined nested VMs. The IIS
+    Creates <VmPrefix>-WEB01 and <VmPrefix>-SQL01 as domain-joined nested VMs. The IIS
     application uses the web server's machine account to access SQL Server.
     Run on the Hyper-V host in elevated Windows PowerShell.
 #>
@@ -15,12 +15,16 @@ param(
     [ValidatePattern('^[a-zA-Z0-9-]{1,15}$')][string]$NetBiosName = 'CORP',
     [string]$BaseVhd = 'F:\VMS\Templates\WS2025-Base.vhdx',
     [string]$DiskPath = 'F:\VMS\Disks',
-    [string]$SwitchName = 'Nat-Switch'
+    [string]$SwitchName = 'Nat-Switch',
+    [ValidatePattern('\A[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,7}[a-zA-Z0-9])?\z')][string]$VmPrefix = 'LAB',
+    [ValidatePattern('^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$')][string]$DcIp = '172.16.0.5'
 )
 
 $ErrorActionPreference = 'Stop'
-$webName = 'LAB-WEB01'
-$sqlName = 'LAB-SQL01'
+$VmPrefix = $VmPrefix.ToUpperInvariant()
+$dcName = "$VmPrefix-DC01"
+$webName = "$VmPrefix-WEB01"
+$sqlName = "$VmPrefix-SQL01"
 $domainAdmin = "$NetBiosName\Administrator"
 $localCred = New-Object System.Management.Automation.PSCredential ('Administrator', $Password)
 $domainCred = New-Object System.Management.Automation.PSCredential ($domainAdmin, $Password)
@@ -157,16 +161,19 @@ Show-LabProgress -Completed 0 -Total 7 -Message 'Checking the AD lab and prerequ
 if (-not (Test-Path -LiteralPath $BaseVhd)) {
     throw "Base disk not found at $BaseVhd. Complete the Active Directory lab first."
 }
-if (-not (Get-VM -Name 'LAB-DC01' -ErrorAction SilentlyContinue | Where-Object State -EQ 'Running')) {
-    throw 'LAB-DC01 must be running. Complete and start the Active Directory lab first.'
+if (-not (Get-VM -Name $dcName -ErrorAction SilentlyContinue | Where-Object State -EQ 'Running')) {
+    throw "$dcName must be running. Complete and start the Active Directory lab first."
+}
+if (-not (Get-VMNetworkAdapter -VMName $dcName | Where-Object { $_.IPAddresses -contains $DcIp -and $_.SwitchName -eq $SwitchName })) {
+    throw "$dcName does not report the selected DC IP $DcIp on $SwitchName. Use the same network as the AD environment."
 }
 if (-not (Get-VMSwitch -Name $SwitchName -ErrorAction SilentlyContinue)) { throw "Switch $SwitchName not found." }
 Assert-NewGuestsAvailable -Names @($webName, $sqlName) -Directory $DiskPath
-$domain = Invoke-Command -VMName 'LAB-DC01' -Credential $domainCred -ScriptBlock {
+$domain = Invoke-Command -VMName $dcName -Credential $domainCred -ScriptBlock {
     Get-ADDomain -ErrorAction Stop | Select-Object DNSRoot, NetBIOSName
 }
 if ($domain.DNSRoot -ne $DomainName -or $domain.NetBIOSName -ne $NetBiosName) {
-    throw "LAB-DC01 is not the expected $DomainName ($NetBiosName) domain."
+    throw "$dcName is not the expected $DomainName ($NetBiosName) domain."
 }
 Write-Host 'This scenario installs SQL Server Express and accepts its license and privacy terms:'
 Write-Host 'https://aka.ms/useterms'
@@ -195,6 +202,12 @@ foreach ($guest in @(@{ Name = $sqlName; Delay = 180; Completed = 1 }, @{ Name =
         $answerFile = 'C:\Windows\Panther\unattend.xml'
         if (Test-Path -LiteralPath $answerFile) { Remove-Item -LiteralPath $answerFile -Force -ErrorAction Stop }
         Remove-Item -LiteralPath $done, 'C:\Windows\Setup\Scripts\HyperVLabFirstLogon.cmd' -Force -ErrorAction Stop
+    }
+    Invoke-Command -VMName $name -Credential $localCred -ScriptBlock {
+        $ErrorActionPreference = 'Stop'
+        $nic = Get-NetAdapter | Where-Object Status -EQ 'Up' | Select-Object -First 1
+        Set-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -ServerAddresses $using:DcIp
+        Clear-DnsClientCache
     }
     Wait-Guest -Name $name -Credential $localCred -Test {
         Clear-DnsClientCache

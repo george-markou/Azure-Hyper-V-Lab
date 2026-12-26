@@ -5,6 +5,10 @@ $tokens = $null
 $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw $errors }
+if ($ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Start-BitsTransfer'
+}, $true)) { throw 'Azure host setup must not download the evaluation ISO.' }
 $function = $ast.Find({
     param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Install-LabFile'
@@ -65,6 +69,15 @@ function Install-LabFile {
     $script:installedFiles += $FileName
     $script:launcherInstalled -and $FileName -ne $script:failedFile
 }
+$scenarioInstall = $ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.ForEachStatementAst] -and $node.Extent.Text -like "*'Initialize-Lab.ps1'*"
+}, $true)
+if (-not $scenarioInstall) { throw 'Bootstrap script is not installed with the lab scenarios.' }
+$script:installedFiles = @()
+& ([scriptblock]::Create($scenarioInstall.Extent.Text))
+if ('Initialize-Lab.ps1' -notin $script:installedFiles) { throw 'Host setup did not install Bootstrap.' }
+Write-Host 'PASS: host setup defers ISO download and installs Bootstrap'
 function Set-Content {
     param($LiteralPath, $Encoding, [Parameter(ValueFromPipeline)]$Value)
     process {
@@ -134,3 +147,47 @@ if (-not $script:saved -or $script:removed.Count -ne 3 -or
     throw 'Launcher installation or migration was incorrect.'
 }
 Write-Host 'PASS: launcher migration preserves old shortcuts on failure'
+
+$iconSetup = $ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.IfStatementAst] -and
+        $node.Extent.Text.StartsWith("if (Install-LabFile -FileName 'EvaluationCenter.ico')")
+}, $true)
+if (-not $iconSetup) { throw 'Missing Evaluation Center icon setup.' }
+$iconBlock = [scriptblock]::Create($iconSetup.Extent.Text)
+$script:launcherInstalled = $false
+$script:config = $null
+& $iconBlock
+if ($script:config) { throw 'Evaluation Center shortcut changed after icon download failed.' }
+$script:launcherInstalled = $true
+& $iconBlock
+if ($script:configPath -ne 'C:\Users\Public\Desktop\Microsoft Evaluation Center.url' -or
+    $script:config -notcontains 'URL=https://www.microsoft.com/en-us/evalcenter/' -or
+    $script:config -notcontains 'IconFile=F:\VMS\Scenarios\EvaluationCenter.ico' -or
+    $script:config -notcontains 'IconIndex=0') {
+    throw 'Evaluation Center shortcut did not retain its URL and use the installed icon.'
+}
+$script:configFails = $true
+$iconWriteFailed = $false
+try { & $iconBlock }
+catch {
+    if ($_.Exception.Message -notlike '*Simulated configuration write failure*') { throw }
+    $iconWriteFailed = $true
+}
+if (-not $iconWriteFailed) { throw 'Evaluation Center shortcut write failure was concealed.' }
+$script:configFails = $false
+Write-Host 'PASS: Evaluation Center icon is installed without breaking the URL on download failure'
+
+$mslabCleanup = $ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.IfStatementAst] -and
+        $node.Extent.Text.StartsWith('if (Test-Path -LiteralPath $mslabShortcut)')
+}, $true)
+if (-not $mslabCleanup) { throw 'Missing old MSLab shortcut cleanup.' }
+$mslabShortcut = 'C:\Users\Public\Desktop\MSLAB GitHub Repository.url'
+$script:removed = @()
+& ([scriptblock]::Create($mslabCleanup.Extent.Text))
+if ($script:removed.Count -ne 1 -or $script:removed[0] -ne $mslabShortcut) {
+    throw 'MSLab cleanup removed the wrong desktop shortcut.'
+}
+Write-Host 'PASS: host setup removes the old MSLab desktop shortcut'

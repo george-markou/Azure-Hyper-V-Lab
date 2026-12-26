@@ -11,6 +11,7 @@ function Load-Function ([string]$name) {
     return $item.Extent.Text
 }
 . ([scriptblock]::Create((Load-Function 'Assert-ScenarioOwned')))
+. ([scriptblock]::Create((Load-Function 'Show-LabProgress')))
 $tagName = 'Project'
 $tagValue = 'Azure-Hyper-V-Lab'
 $ownerTag = 'LabHostId'
@@ -73,7 +74,10 @@ function Invoke-Command { param($VMName, $Credential, $ScriptBlock) $script:disc
 function Wait-Until { param($What, $Test) if (-not (& $Test)) { throw "Wait failed: $What" } }
 function Get-ArmList {
     param($Path)
-    if ($Path -eq "$groupPath/providers/Microsoft.HybridCompute/machines?api-version=$machineApi") { return $machine }
+    if ($Path -eq "$groupPath/providers/Microsoft.HybridCompute/machines?api-version=$machineApi") {
+        if ($script:machines) { return $script:machines }
+        return $machine
+    }
     if ($Path -like '*/extensions?*') { return $script:extension }
     if ($Path -like '*/dataCollectionRuleAssociations?*') { return $script:association }
     throw "Unexpected list $Path"
@@ -126,6 +130,47 @@ $script:disconnected = $false
 $script:extensionDeleted = $false
 & $removeBlock
 if (-not $disconnected -or $deletes.Count -ne 2) { throw 'Selected server cleanup changed shared monitoring resources' }
+$prefixRemove = [scriptblock]::Create("param([string]`$VmPrefix)`n" + $source.Substring($source.IndexOf('### Remove ###'), $source.IndexOf('### 1. Choose and check the guests ###') - $source.IndexOf('### Remove ###')))
+$VMName = $null
+$script:machines = @($machine,
+    [pscustomobject]@{ name = 'OTHER-SRV01'; tags = $owned.tags },
+    [pscustomobject]@{ name = 'LAB-DEV-SRV01'; tags = $owned.tags })
+$script:deletes = @()
+$script:extensionDeleted = $false
+& $prefixRemove -VmPrefix 'LAB'
+if ($deletes.Count -ne 2 -or @($deletes | Where-Object { $_ -notlike '*/machines/LAB-SRV01/*' }).Count) {
+    throw 'Prefix cleanup changed another environment or shared monitoring resources.'
+}
+$script:deletes = @()
+& $prefixRemove -VmPrefix 'MISSING'
+if ($deletes.Count) { throw 'An empty prefix selection deleted resources.' }
+$script:machines = $null
+$VMName = @('LAB-SRV01')
+
+$chooseStart = $source.IndexOf('### 1. Choose and check the guests ###')
+$chooseEnd = $source.IndexOf('Write-Host "Servers:')
+$chooseBlock = [scriptblock]::Create($source.Substring($chooseStart, $chooseEnd - $chooseStart))
+& {
+    param($chooseBlock)
+    function Get-VM {
+        foreach ($name in 'LAB-SRV01', 'LAB-DEV-SRV01', 'DEMO-SRV01', 'DEMO-SRV99', 'DEMO-DC01', 'DEMO-WEB01') {
+            [pscustomobject]@{ Name = $name; State = 'Running' }
+        }
+        [pscustomobject]@{ Name = 'DEMO-SRV02'; State = 'Off' }
+    }
+    $VmPrefix = 'DEMO'
+    $VMName = $null
+    . $chooseBlock
+    if (($VMName -join ',') -ne 'DEMO-SRV01,DEMO-SRV99') { throw 'Arc prefix selection included unrelated or stopped guests.' }
+    $VMName = @('LAB-SRV01', 'DEMO-WEB01')
+    . $chooseBlock
+    if (($VMName -join ',') -ne 'LAB-SRV01,DEMO-WEB01') { throw 'Arc did not preserve explicit VM selection.' }
+    $VmPrefix = 'MISSING'
+    $VMName = $null
+    try { . $chooseBlock; throw 'Missing prefix silently accepted.' }
+    catch { if ($_.Exception.Message -notlike 'No running MISSING-*') { throw } }
+} $chooseBlock
+Write-Host 'PASS: Arc prefix and explicit selection isolate environments; prefix removal keeps shared monitoring'
 $start = $source.IndexOf('### 3. Connect the guests ###')
 $end = $source.IndexOf('### 4. Monitoring ###')
 $connectBlock = [scriptblock]::Create($source.Substring($start, $end - $start))

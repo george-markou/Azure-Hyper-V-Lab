@@ -11,7 +11,8 @@
     The approach follows Microsoft's Azure Arc Jumpstart ArcBox.
 .EXAMPLE
     .\Deploy-ArcScenario.ps1
-    Connects every running LAB-SRV* guest.
+    Connects every running numbered LAB-SRV guest. Use -VmPrefix for another environment
+    or -VMName to select explicit guests.
 .EXAMPLE
     .\Deploy-ArcScenario.ps1 -EnableMonitoring
     Also collects the 10 default OpenTelemetry metrics, which are free to ingest.
@@ -37,10 +38,12 @@ param(
     [switch]$UseManagedIdentity,
     [switch]$EnableMonitoring,
     [switch]$Remove,
-    [switch]$Force
+    [switch]$Force,
+    [ValidatePattern('\A[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,7}[a-zA-Z0-9])?\z')][string]$VmPrefix = 'LAB'
 )
 
 $ErrorActionPreference = 'Stop'
+$VmPrefix = $VmPrefix.ToUpperInvariant()
 $tagName = 'Project'
 $tagValue = 'Azure-Hyper-V-Lab'
 $ownerTag = 'LabHostId'
@@ -52,6 +55,12 @@ $associationApi = '2022-06-01'
 $workspaceApi = '2023-04-03'
 
 ### Helpers ###
+function Show-LabProgress ([int]$Completed, [string]$Message) {
+    if ($Remove) { return }
+    Write-Progress -Activity 'Azure Arc lab' -Status "$Message ($Completed of 5 stages complete)" `
+        -PercentComplete ([int][math]::Floor(100.0 * $Completed / 5))
+}
+
 function Invoke-Arm ([string]$Method, [string]$Path, $Body, [int[]]$Allow = @()) {
     $request = @{ Method = $Method; Path = $Path }
     if ($Body) { $request.Payload = ConvertTo-Json -InputObject $Body -Depth 20 }
@@ -193,6 +202,7 @@ if (-not $TenantId -and -not $UseManagedIdentity) {
     if (-not $TenantId) { throw 'Could not determine the subscription tenant. Run again with -TenantId.' }
 }
 
+Show-LabProgress -Completed 0 -Message 'Checking Azure access'
 $context = Get-AzContext
 $usable = $context -and $context.Subscription.Id -eq $SubscriptionId -and (-not $TenantId -or $context.Tenant.Id -eq $TenantId)
 $usable = $usable -and (($context.Account.Type -eq 'ManagedService') -eq [bool]$UseManagedIdentity)
@@ -232,8 +242,18 @@ if ($Remove) {
     $machines = @(Get-ArmList "$groupPath/providers/Microsoft.HybridCompute/machines?api-version=$machineApi" |
         Where-Object { $_.tags.$tagName -eq $tagValue -and $_.tags.$ownerTag -eq $hostId })
     if ($VMName) { $machines = @($machines | Where-Object { $VMName -contains $_.name }) }
+    elseif ($PSBoundParameters.ContainsKey('VmPrefix')) {
+        $environmentPattern = '^' + [regex]::Escape($VmPrefix) + '-(?:DC|SRV|WEB|SQL)[0-9]+$'
+        $machines = @($machines | Where-Object { $_.name -match $environmentPattern })
+        $VMName = @($machines | Select-Object -ExpandProperty name)
+        if (-not $VMName) {
+            Write-Host "No owned Arc servers were found for $VmPrefix. Shared monitoring resources were kept."
+            return
+        }
+    }
     Write-Host "Servers to disconnect: $(if ($machines) { $machines.name -join ', ' } else { 'none' })"
-    Write-Host "Also deletes, if present: $workspaceName, $dcrName (unless -VMName is used)"
+    if ($VMName) { Write-Host 'Shared monitoring resources will be kept.' }
+    else { Write-Host "Also deletes, if present: $workspaceName, $dcrName" }
     Write-Host 'Disconnecting a server also removes its Azure Arc resource and associated settings.'
     if (-not $Force -and (Read-Host 'Type yes to continue') -ne 'yes') { Write-Host 'Stopped. Nothing was changed.'; return }
 
@@ -302,9 +322,11 @@ if ($Remove) {
 }
 
 ### 1. Choose and check the guests ###
+Show-LabProgress -Completed 1 -Message 'Reviewing and checking the selected guests'
 if (-not $VMName) {
-    $VMName = @(Get-VM | Where-Object { $_.Name -like 'LAB-SRV*' -and $_.State -eq 'Running' } | Select-Object -ExpandProperty Name)
-    if (-not $VMName) { throw 'No running LAB-SRV* guests were found. Run Deploy-ADScenario.ps1 first, or use -VMName.' }
+    $memberPattern = '^' + [regex]::Escape($VmPrefix) + '-SRV[0-9]+$'
+    $VMName = @(Get-VM | Where-Object { $_.Name -match $memberPattern -and $_.State -eq 'Running' } | Select-Object -ExpandProperty Name)
+    if (-not $VMName) { throw "No running $VmPrefix-SRV numbered guests were found. Run Deploy-ADScenario.ps1 first, or use -VMName." }
 }
 Write-Host "Servers:        $($VMName -join ', ')"
 Write-Host "Monitoring:     $(if ($EnableMonitoring) { 'default OpenTelemetry metrics' } else { 'off' })"
@@ -355,6 +377,7 @@ if ($group.Status -eq 404) {
 }
 
 ### 3. Connect the guests ###
+Show-LabProgress -Completed 2 -Message 'Connecting guests to Azure Arc'
 foreach ($name in $VMName) {
     $state = Get-AgentState $name $credentials[$name]
     if ($state) {
@@ -405,6 +428,7 @@ foreach ($name in $VMName) {
 }
 
 ### 4. Monitoring ###
+Show-LabProgress -Completed 3 -Message 'Configuring monitoring'
 if ($EnableMonitoring) {
     Write-Host 'Creating the Azure Monitor workspace and collection rule...'
     $workspace = Invoke-Arm GET "${workspacePath}?api-version=$workspaceApi" -Allow 404
@@ -465,6 +489,7 @@ if ($EnableMonitoring) {
 }
 
 ### 5. Check the result in Azure ###
+Show-LabProgress -Completed 4 -Message 'Verifying Azure connections'
 $result = foreach ($name in $VMName) {
     $machinePath = "$(Get-MachinePath $name)?api-version=$machineApi"
     Wait-Until "$name to show as Connected" { (Invoke-Arm GET $machinePath).Body.properties.status -eq 'Connected' }
@@ -475,3 +500,5 @@ $result | Format-Table -AutoSize | Out-String -Width 120 | Write-Host
 Write-Host "Done. In the portal: Azure Arc > Machines, or https://portal.azure.com/#@$TenantId/resource$groupPath"
 if ($EnableMonitoring) { Write-Host "Metrics can take several minutes to appear in the Azure Monitor workspace $workspaceName." }
 Write-Host 'Before you delete these VMs, run this script with -Remove.'
+Show-LabProgress -Completed 5 -Message 'Azure connections verified'
+Write-Progress -Activity 'Azure Arc lab' -Completed

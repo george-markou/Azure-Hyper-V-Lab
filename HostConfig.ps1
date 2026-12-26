@@ -86,26 +86,6 @@ foreach ($path in @('F:\VMS', 'F:\VMS\ISO', 'F:\VMS\Disks', 'F:\VMS\Templates', 
 }
 Set-VMHost -VirtualMachinePath 'F:\VMS' -VirtualHardDiskPath 'F:\VMS\Disks' -EnableEnhancedSessionMode $true
 
-Write-Host 'Downloading the Windows Server 2025 evaluation ISO'
-$isoUrl = 'https://go.microsoft.com/fwlink/?linkid=2293312&clcid=0x409&culture=en-us&country=us'
-$isoDestination = 'F:\VMS\ISO\WindowsServer2025Eval.iso'
-if (Test-Path -LiteralPath $isoDestination) {
-    if ((Get-Item -LiteralPath $isoDestination).Length -eq 0) {
-        throw "The existing ISO at $isoDestination is empty."
-    }
-}
-else {
-    $partialIso = "$isoDestination.partial"
-    if (Test-Path -LiteralPath $partialIso) {
-        Remove-Item -LiteralPath $partialIso -Force
-    }
-    Start-BitsTransfer -Source $isoUrl -Destination $partialIso
-    if ((Get-Item -LiteralPath $partialIso).Length -eq 0) {
-        throw "The downloaded ISO at $partialIso is empty."
-    }
-    Move-Item -LiteralPath $partialIso -Destination $isoDestination
-}
-
 Write-Host 'Installing software'
 foreach ($package in @('microsoftazurestorageexplorer', 'az.powershell', 'azcopy10', 'windows-admin-center', 'azure-cli', 'powershell-core', '7zip')) {
     Write-Host "Installing $package"
@@ -121,9 +101,8 @@ $shortcut = $shell.CreateShortcut('C:\Users\Public\Desktop\Microsoft Evaluation 
 $shortcut.TargetPath = 'https://www.microsoft.com/en-us/evalcenter/'
 $shortcut.Save()
 
-$shortcut = $shell.CreateShortcut('C:\Users\Public\Desktop\MSLAB GitHub Repository.url')
-$shortcut.TargetPath = 'https://github.com/microsoft/MSLab'
-$shortcut.Save()
+$mslabShortcut = 'C:\Users\Public\Desktop\MSLAB GitHub Repository.url'
+if (Test-Path -LiteralPath $mslabShortcut) { Remove-Item -LiteralPath $mslabShortcut -Force }
 
 Copy-Item -Path 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Administrative Tools\Hyper-V Manager.lnk' -Destination 'C:\Users\Public\Desktop\Hyper-V Manager.lnk' -Force
 
@@ -153,11 +132,20 @@ function Install-LabFile {
     }
 }
 
+if (Install-LabFile -FileName 'EvaluationCenter.ico') {
+    Set-Content -LiteralPath 'C:\Users\Public\Desktop\Microsoft Evaluation Center.url' -Encoding ASCII -Value @(
+        '[InternetShortcut]'
+        'URL=https://www.microsoft.com/en-us/evalcenter/'
+        'IconFile=F:\VMS\Scenarios\EvaluationCenter.ico'
+        'IconIndex=0'
+    )
+}
+
 Write-Host 'Installing optional lab scenarios'
 Write-Host 'Writing the lab launcher identity configuration'
 @{ useManagedIdentity = [bool]$UseManagedIdentity } | ConvertTo-Json |
     Set-Content -LiteralPath 'F:\VMS\Scenarios\LabLauncher.config.json' -Encoding ASCII
-foreach ($file in 'Deploy-ADScenario.ps1', 'Deploy-WebSqlScenario.ps1', 'Deploy-ArcScenario.ps1') {
+foreach ($file in 'Initialize-Lab.ps1', 'Deploy-ADScenario.ps1', 'Deploy-WebSqlScenario.ps1', 'Deploy-ArcScenario.ps1') {
     Install-LabFile -FileName $file | Out-Null
 }
 if (Install-LabFile -FileName 'LabLauncher.hta') {
