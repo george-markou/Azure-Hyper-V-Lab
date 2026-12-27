@@ -20,10 +20,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          ./tests/Test-SelectedVMRemoval.ps1
-          ./tests/Test-ResetInventory.ps1
-          ./tests/Test-LauncherInstallation.ps1
-          ./tests/Test-LauncherLogo.ps1
+          $shell = (Get-Process -Id $PID).Path
+          foreach ($test in @(
+              './tests/Test-SelectedVMRemoval.ps1',
+              './tests/Test-ResetInventory.ps1',
+              './tests/Test-LauncherInstallation.ps1',
+              './tests/Test-LauncherLogo.ps1'
+          )) {
+              & $shell -NoLogo -NoProfile -File $test
+              if ($LASTEXITCODE -ne 0) { throw "$test failed with exit code $LASTEXITCODE" }
+          }
       - name: Build release archive
         shell: pwsh
         run: |
