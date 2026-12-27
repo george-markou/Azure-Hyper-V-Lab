@@ -592,6 +592,13 @@ Invoke-Command -VMName $webName -Credential $domainCred -ScriptBlock {
     New-Website -Name 'HyperVLabApp' -Port 8080 -PhysicalPath $sitePath -ApplicationPool 'HyperVLabApp' | Out-Null
     New-NetFirewallRule -DisplayName 'Hyper-V Lab Web App' -Direction Inbound -Action Allow `
         -Protocol TCP -LocalPort 8080 -RemoteAddress '172.16.0.0/24' -Profile Domain,Private | Out-Null
+    $publicDesktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
+    if ([string]::IsNullOrWhiteSpace($publicDesktop)) { throw 'The public desktop path could not be resolved.' }
+    $shortcutPath = Join-Path $publicDesktop 'Zava - Meals and Greens.url'
+    Set-Content -LiteralPath $shortcutPath -Encoding ASCII -Value @(
+        '[InternetShortcut]'
+        'URL=http://localhost:8080/'
+    )
 }
 
 Show-LabProgress -Completed 6 -Total 7 -Message 'Checking the application and SQL connection'

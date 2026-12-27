@@ -76,9 +76,9 @@ The following screenshots are **simulated HTML previews**, not captures of the W
 
 ### C# WPF launcher
 
-Host setup downloads the self-contained C# launcher and matching PowerShell scripts from the pinned `launcher-v0.1.2` GitHub Release, verifies the archive against the release checksum, and installs them locally. It creates desktop and Start menu shortcuts. The checksum detects download corruption; it is not an independent authenticity guarantee. The former [HTA launcher](./archive/LabLauncher.hta) is archived and no longer installed.
+Host setup downloads the self-contained C# launcher and matching PowerShell scripts from the pinned `launcher-v0.1.3` GitHub Release, verifies the archive against the release checksum, and installs them locally. It creates desktop and Start menu shortcuts. The checksum detects download corruption; it is not an independent authenticity guarantee. The former [HTA launcher](./archive/LabLauncher.hta) is archived and no longer installed.
 
-**Release prerequisite:** `launcher-v0.1.2` must be published before deploying this host setup; otherwise installation fails. The [release workflow](./.github/workflows/launcher-release.yml) builds and publishes the archive when its matching tag is pushed. Publish the release from the same commit as the host scripts, and update the pinned version and project version together for subsequent releases.
+**Release prerequisite:** `launcher-v0.1.3` must be published before deploying this host setup; otherwise installation fails. The [release workflow](./.github/workflows/launcher-release.yml) builds and publishes the archive when its matching tag is pushed. Publish the release from the same commit as the host scripts, and update the pinned version and project version together for subsequent releases.
 
 The [WPF launcher](./launcher) has not yet been validated end-to-end on a Windows Hyper-V host. To build it on Windows with the .NET 10 SDK:
 
@@ -147,7 +147,7 @@ Open **Hyper-V Manager**, connect to `LAB-DC01`, and sign in as `CORP\Administra
 1. Finish AD first and keep `LAB-DC01` running. Read the [requirements and SQL terms](#create-the-iis-and-sql-lab).
 2. Click **Web + SQL**. Use the same settings and password as AD.
 3. Click **Start build**, confirm, and allow Windows to continue.
-4. When finished, expand **Setup activity**. Open the reported `http://...:8080/` address in a browser on the Azure VM.
+4. When finished, expand **Setup activity**. Open the reported `http://...:8080/` address in a browser on the Azure VM. On the web server, use the **Zava - Meals and Greens** desktop shortcut, available to all users.
 
 #### 6. Connect to Azure Arc (optional)
 

@@ -25,7 +25,8 @@ jobs:
               './tests/Test-SelectedVMRemoval.ps1',
               './tests/Test-ResetInventory.ps1',
               './tests/Test-LauncherInstallation.ps1',
-              './tests/Test-LauncherLogo.ps1'
+              './tests/Test-LauncherLogo.ps1',
+              './tests/Test-WebShortcut.ps1'
           )) {
               & $shell -NoLogo -NoProfile -File $test
               if ($LASTEXITCODE -ne 0) { throw "$test failed with exit code $LASTEXITCODE" }
