@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, '../scenarios/LabLauncher.hta'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../archive/LabLauncher.hta'), 'utf8');
 const script = source.match(/<script type="text\/javascript">([\s\S]*?)<\/script>/)[1];
 const elements = {};
 const launches = [];
@@ -113,6 +113,7 @@ vm.runInContext(script, context);
 elements['domain-name'] = { value: 'corp.lab.internal' };
 elements['netbios-name'] = { value: 'CORP' };
 elements['member-count'] = { value: '2' };
+elements['client-count'] = { value: '1' };
 elements['vm-prefix'] = { value: 'LAB' };
 elements['dc-ip'] = { value: '172.16.0.5' };
 elements['arc-target-mode'] = { value: 'prefix' };
@@ -134,13 +135,42 @@ context.document.documentElement.clientWidth = 1280;
 context.document.documentElement.clientHeight = 800;
 context.window.onresize();
 console.log('PASS: scaled tables and exit dialogs fit the unscaled viewport, allow for scrollbars, and reset on smaller windows');
-for (const id of ['bootstrap', 'ad', 'web', 'arc']) {
+for (const id of ['bootstrap', 'ad', 'web', 'arc', 'client']) {
   assert.equal(elements[`run-${id}`].disabled, false);
   assert.equal(elements[`file-${id}`].innerText, 'Ready');
 }
+assert.equal(elements['bootstrap-state'].innerText, 'Files found');
+assert.equal(elements['iso-state'].innerText, 'Found');
+assert.equal(elements['disk-state'].innerText, 'Found');
+for (const missing of ['F:\\VMS\\ISO\\WindowsServer2025Eval.iso', 'F:\\VMS\\Templates\\WS2025-Base.vhdx']) {
+  missingFile = missing;
+  context.initialize(false);
+  assert.equal(elements['bootstrap-state'].innerText, 'Not completed');
+  assert.equal(elements[missing.includes('\\ISO\\') ? 'iso-state' : 'disk-state'].innerText, 'Missing');
+  assert.equal(elements['tile-status-bootstrap'].innerText, '');
+}
+missingFile = '';
+context.initialize(false);
+assert.equal(elements['bootstrap-state'].innerText, 'Files found');
+context.document.getElementById('advanced-fields').style.display = 'none';
+context.toggleAdvanced();
+assert.equal(elements['advanced-fields'].style.display, 'block');
+assert.equal(elements['toggle-advanced']['aria-expanded'], 'true');
+context.toggleAdvanced();
+assert.equal(elements['advanced-fields'].style.display, 'none');
+console.log('PASS: Bootstrap checks both files on opening and advanced settings remain accessible');
 context.runScenario('ad');
 assert.equal(launches.length, 0);
 assert.equal(elements['build-panel'].style.display, 'block');
+assert.equal(elements['home-choices'].style.display, 'none');
+assert.equal(elements['back-home'].style.display, 'inline-block');
+assert.equal(elements['page-hero'].className, 'hero hero-detail');
+assert.equal(elements['summary-panel'].style.display, '');
+assert.equal(context.document.activeElement, elements['back-home']);
+context.closeSetup();
+assert.equal(elements['home-choices'].style.display, 'block');
+assert.equal(context.document.activeElement, elements['step-ad']);
+context.runScenario('ad');
 assert.equal(elements['run-ad'].className, 'nav active');
 assert.equal(elements['step-ad'].className, 'step-button active');
 assert.equal(elements['build-details'].style.display, 'none');
@@ -164,6 +194,7 @@ elements['member-count'].value = '2';
 context.updateEnvironment();
 context.setActivityExpanded(false);
 context.startBuild();
+assert.equal(elements['back-home'].disabled, true, 'Navigation must not suggest leaving an active build');
 assert.equal(elements['file-ad'].innerText, 'Starting');
 assert.equal(launches[0][0], 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
 assert.match(launches[0][1], /^-NoProfile -WindowStyle Hidden -File "F:\\VMS\\Scenarios\\Invoke-LabScenario.ps1" -Scenario ad -RunId [a-f0-9-]{36}$/);
@@ -235,7 +266,10 @@ elements['prompt-value'].value = 'yes';
 context.sendResponse();
 assert.deepEqual(JSON.parse(content.get(directory + '\\response.json')), { id: 'prompt-1', value: 'yes' });
 assert.equal(elements['send-response'].disabled, true);
-updateState({ status: 'completed', percent: 100, message: 'Done' });
+context.activeRun.started = Date.parse('2025-01-01T00:00:00.000Z');
+updateState({ status: 'completed', percent: 100, message: 'Done', updatedAt: '2025-01-01T01:02:03.1234567Z' });
+assert.equal(elements['build-elapsed'].innerText, 'Duration: 1h 2m 3s');
+assert.equal(elements['build-step-count'].innerText, '6 of 6 steps completed');
 assert.equal(elements['file-ad'].innerText, 'Completed', 'Prerequisite refresh must not erase the terminal sidebar status');
 assert.equal(elements['build-progress'].className, 'progress-fill progress-success');
 assert.equal(elements['build-percent-value'].innerText, '100%');
@@ -393,7 +427,29 @@ for (const invalidIp of ['172.16.0.0', '172.16.0.1', '172.16.0.10', '172.16.0.50
 }
 elements['dc-ip'].value = '172.16.0.5';
 elements['vm-prefix'].value = 'LAB';
+for (const id of ['run-client', 'file-client', 'step-client', 'guide-client', 'client-field', 'client-count']) {
+  assert.ok(source.includes(`id="${id}"`), `Missing client element: ${id}`);
+}
+context.runScenario('client');
+assert.equal(elements['client-field'].style.display, 'inline-block');
+assert.equal(elements['platform-name'].innerText, 'Windows 11 Enterprise');
+elements['client-count'].value = '2';
+assert.deepEqual(JSON.parse(JSON.stringify(context.buildOptions('client'))), {
+  domainName: 'corp.lab.internal', netBiosName: 'CORP', clientCount: 2, vmPrefix: 'LAB', dcIp: '172.16.0.5'
+});
+for (const invalid of ['0', '3', '1.5', '']) {
+  elements['client-count'].value = invalid;
+  assert.throws(() => context.buildOptions('client'), /one or two/);
+}
+elements['client-count'].value = '2';
+context.startBuild();
+assert.match(confirmationMessage, /downloads the Windows 11 Enterprise evaluation ISO/);
+assert.equal(JSON.parse(content.get(context.activeRun.directory + '\\request.json')).clientCount, 2);
+updateState({ status: 'completed', percent: 100 });
 context.runScenario('arc');
+assert.equal(elements['environment-summary'].innerText, 'LAB / All matching VMs');
+assert.equal(elements['domain-summary'].innerText, 'All VM names beginning LAB-; must be running');
+assert.deepEqual(JSON.parse(JSON.stringify(context.buildOptions('arc'))), { vmPrefix: 'LAB' });
 elements['arc-target-mode'].value = 'explicit';
 context.updateArcTarget();
 assert.equal(elements['vm-prefix'].disabled, true);
@@ -572,9 +628,19 @@ updateState({ status: 'completed', percent: 100, activity: 'Lab bootstrap', mess
 assert.equal(elements['run-ad'].disabled, false);
 assert.equal(elements['run-web'].disabled, false);
 context.runScenario('bootstrap');
+assert.equal(elements['start-build'].disabled, true, 'Existing files must not start Bootstrap again');
+const launchesBeforeExistingFiles = launches.length;
 context.startBuild();
+assert.equal(launches.length, launchesBeforeExistingFiles);
+assert.match(elements.status.innerText, /already exist.*Nothing was started/);
+missingFile = 'F:\\VMS\\ISO\\WindowsServer2025Eval.iso';
+context.runScenario('bootstrap');
+assert.equal(elements['start-build'].disabled, false);
+context.startBuild();
+missingFile = '';
 updateState({ status: 'failed', percent: 66, activity: 'Lab bootstrap', message: 'Base disk verification failed' });
 assert.equal(elements['file-bootstrap'].innerText, 'Failed');
+assert.equal(elements['bootstrap-state'].innerText, 'Needs attention');
 assert.equal(elements['build-progress'].className, 'progress-fill progress-failed');
 assert.equal(elements['build-progress'].style.width, '66%');
 assert.equal(elements['build-percent-value'].innerText, '66%');
@@ -601,6 +667,7 @@ updateState({ status: 'failed', percent: 100, stepIndex: 6, stepCount: 6, stepMe
 assert.equal(elements['build-timeline'].children.at(-1).children[2].innerText, 'Completion not confirmed', 'A final runner failure must not claim that the last scenario step itself failed');
 assert.equal(elements['build-progress'].className, 'progress-fill progress-failed');
 assert.equal(elements['build-alert'].innerText, 'Runner could not finish');
+assert.equal(elements['build-disk-hint'].style.display, 'block');
 
 const idleCloses = windowCloses;
 context.showExitDialog();
@@ -858,6 +925,15 @@ context.sendResponse();
 assert.equal(content.has(externalDirectory + '\\response.json'), false, 'Check for an externally queued stop before sending');
 assert.equal(elements['prompt-panel'].style.display, 'none');
 updateState({ status: 'cancelled', message: 'Cancelled' });
+context.activeRun = { started: Date.parse('2025-01-01T00:00:00.000Z') };
+context.updateElapsed(Date.parse('2025-01-01T01:02:03.000Z'), false);
+assert.equal(elements['build-elapsed'].innerText, 'Elapsed: 1h 2m 3s');
+context.updateElapsed(Date.parse('2025-01-01T01:02:03.000Z'), true);
+assert.equal(elements['build-elapsed'].innerText, 'Duration: 1h 2m 3s');
+context.updateElapsed(NaN, true);
+assert.equal(elements['build-elapsed'].innerText, 'Duration unavailable');
+context.activeRun = null;
+console.log('PASS: elapsed time and terminal duration report unavailable timestamps honestly');
 assert.match(source, /state-stopping[\s\S]*display: block/, 'Compact navigation retains recorded stop status');
 console.log('PASS: exit confirmation, capability gating, atomic stop, acknowledgement, failure and reconnect');
 console.log('PASS: hidden fixed runner commands, setup options, progress, prompts, terminal states, and explicit errors');

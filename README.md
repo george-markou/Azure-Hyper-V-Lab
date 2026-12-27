@@ -2,14 +2,16 @@
 
 Build a Windows Server 2025 Hyper-V learning lab in Azure.
 
-**Deploy the host > Bootstrap > Active Directory > optional IIS/SQL or Azure Arc.**
+**Deploy the host > Bootstrap > Active Directory > optional IIS/SQL, Windows clients, or Azure Arc.**
 
 ## What is deployed
 
 - A Windows Server 2025 VM with nested virtualization, Trusted Launch, and Premium SSDs, including a 512 GiB data disk.
-- Hyper-V, DHCP, NAT networking, and Windows/Azure management tools.
+- Hyper-V, DHCP, and NAT networking. Host setup installs Chocolatey, the NuGet package provider, Az PowerShell, AzCopy, Azure CLI, and PowerShell 7.
 - A desktop launcher. Bootstrap downloads the guest ISO and prepares its base disk when you start it.
 - By default, a managed identity with resource-group permissions for Azure Arc.
+
+Host setup does not install Windows Admin Center, Azure Storage Explorer, or 7-Zip. It does not uninstall them if they are already present.
 
 ## Architecture
 
@@ -60,46 +62,79 @@ Replace the example RDP address with your IP. Azure CLI prompts securely for `Ad
 
 1. In **Extensions + applications**, wait for both VM extensions to finish.
 2. Connect to the VM's public IP using **Remote Desktop** and your deployment credentials.
-3. Double-click **Azure Hyper-V Lab** on its desktop.
+3. Double-click **Hyper-V Lab Studio** on its desktop.
+
+New host installations register a per-user default wallpaper for the next desktop sign-in. It replaces a blank or Windows-supplied wallpaper only; existing custom or policy-managed backgrounds are left alone and users can change it later. Remote Desktop settings may suppress wallpaper. Wallpaper setup errors are logged to `%LOCALAPPDATA%\AzureHyperVLab\wallpaper.log`.
 
 ## Guided lab launcher
+
+The following screenshots are **simulated HTML previews**, not captures of the Windows app or a live deployment. They illustrate the current WPF layout; appearance and progress vary by system.
+
+![Simulated preview of the Hyper-V Lab Studio home screen](./images/studio-home-preview.png)
+
+### C# WPF launcher
+
+Host setup downloads the self-contained C# launcher and matching PowerShell scripts from the pinned `launcher-v0.1.0` GitHub Release, verifies the archive against the release checksum, and installs them locally. It creates desktop and Start menu shortcuts. The checksum detects download corruption; it is not an independent authenticity guarantee. The former [HTA launcher](./archive/LabLauncher.hta) is archived and no longer installed.
+
+**Release prerequisite:** `launcher-v0.1.0` must be published before deploying this host setup; otherwise installation fails. The [release workflow](./.github/workflows/launcher-release.yml) builds and publishes the archive when its matching tag is pushed. Publish the release from the same commit as the host scripts, and update the pinned version and project version together for subsequent releases.
+
+The [WPF launcher](./launcher) has not yet been validated end-to-end on a Windows Hyper-V host. To build it on Windows with the .NET 10 SDK:
+
+```powershell
+dotnet publish .\launcher\LabStudio.csproj -c Release -r win-x64 --self-contained
+```
+
+The executable in `launcher\bin\Release\net10.0-windows\win-x64\publish` uses the scripts and configuration in `F:\VMS\Scenarios`. Copy the complete publish directory when testing a manual build. Do not use the launcher for production or run it alongside another launcher while a build is starting.
+
+**Review VMs** scans the host without making changes. No VM is selected automatically and ownership is not inferred. Select up to 20 VMs, review their names and attached disk paths, then explicitly confirm permanent removal. Running VMs are forcibly powered off; their configurations and eligible attached disks are deleted. The operation reports progress and any partial results.
+
+Removal blocks if the selection changes or a selected VM has checkpoints, an unavailable or shared disk, an unsafe path, or a known dependent disk. Only VHDX files directly under `F:\VMS\Disks` are eligible. It checks VM and checkpoint attachments and virtual disk chains visible on this host and under that directory, but cannot rule out offline dependencies elsewhere or changes made concurrently by other tools. Do not change Hyper-V configuration during removal. Bootstrap files and Azure resources are preserved; disconnect Azure Arc beforehand if appropriate. Update the app, [inventory](./scenarios/Get-LabResetInventory.ps1), and [removal script](./scenarios/Remove-LabSelectedVMs.ps1) together.
+
+The WPF layout scales with window width and height using Windows' device-independent units and scrolls vertically when needed. It adjusts again when the window is resized.
+
+During a build, phase tiles show completed, active and pending stages when the runner reports them. Older runs without stage information show awaiting progress where the phase cannot be determined.
+
+The build is unsigned. Microsoft Defender or SmartScreen may warn or block it. For public distribution, sign release binaries with a trusted code-signing certificate and timestamp, then follow Microsoft's submission and reputation guidance; signing does not guarantee acceptance. Do not disable Defender or add exclusions to work around warnings.
 
 No commands are needed for the steps below.
 
 The launcher grows automatically on wide screens and adjusts when you resize its window.
-After replacing the [launcher file](./scenarios/LabLauncher.hta), close and reopen it.
+After updating the launcher, close and reopen it.
+On opening, Bootstrap checks for the Server ISO and base disk. When both are present it shows **Files found** and does not start Bootstrap again; file presence alone does not establish that they are valid. A completed run reports **Ready**, while a failed run reports **Needs attention**.
+The build monitor shows elapsed time and completed steps when available, and the final duration when the runner records a completion time. Select **Show advanced settings** to change the domain or DC address.
+**Review VMs** lets you select and confirm individual VMs for removal; it does not automatically identify lab ownership.
 
 ### Step-by-step: build your first lab
 
 **First Bootstrap. Then Active Directory (AD). Add the other scenarios only if you want them.**
 
-*Screenshots are previews, not a live Windows lab.*
-
 #### 1. Run Bootstrap first
 
-1. Click **Bootstrap** on the left.
-2. Click **Start Bootstrap**, confirm, and click **Yes** when Windows asks for permission.
-3. Wait for green **100%** and **Setup completed**. No password is needed.
+1. Click the **Bootstrap** card.
+2. If the files are missing, click **Start Bootstrap**, confirm, and approve Windows elevation.
+3. Wait for **100%** and **Setup completed**. No password is needed.
 
-![Bootstrap setup panel with Start Bootstrap and Show details (simulated preview)](./images/lab-launcher-bootstrap.png)
+If both files are already present, the screen shows **Files already present** and does not start Bootstrap.
+
+![Simulated Bootstrap preview showing existing files](./images/studio-bootstrap-preview.png)
 
 #### 2. Build Active Directory next
 
-1. Click **Active Directory** on the left.
+1. Click the **Active Directory** card.
 2. For your first lab, leave the settings as shown below.
 3. Click **Start build**, confirm, and allow Windows to continue.
 4. Choose a password just for this lab. Enter it in the **Windows password dialog** and keep it for later.
 
-![Active Directory configuration after Bootstrap with default LAB settings (simulated preview)](./images/lab-launcher-ad.png)
+![Simulated Active Directory setup preview](./images/studio-ad-preview.png)
 
 #### 3. Watch progress
 
 - **Running** means it is still working. Wait.
-- Green **100%** with **Setup completed** means it is finished.
-- Red means something failed. Click **Show details** and read the error before trying again.
+- **100%** with **Setup completed** means it is finished.
+- If setup fails, expand **Setup activity** and read the error before trying again.
 - Answer confirmation questions with **Send response**. Never enter passwords there.
 
-![AD build monitor with Running sidebar status and connected setup timeline (simulated preview)](./images/lab-launcher-progress.png)
+![Simulated progress preview showing setup phases](./images/studio-progress-preview.png)
 
 #### 4. Open your new lab
 
@@ -108,33 +143,43 @@ Open **Hyper-V Manager**, connect to `LAB-DC01`, and sign in as `CORP\Administra
 #### 5. Add a web app (optional)
 
 1. Finish AD first and keep `LAB-DC01` running. Read the [requirements and SQL terms](#create-the-iis-and-sql-lab).
-2. Click **IIS + SQL Express**. Use the same settings and password as AD.
+2. Click **Web + SQL**. Use the same settings and password as AD.
 3. Click **Start build**, confirm, and allow Windows to continue.
-4. When finished, click **Show details**. Open the reported `http://...:8080/` address in a browser on the Azure VM.
-
-![IIS and SQL Express configuration reusing the AD environment settings (simulated preview)](./images/lab-launcher-web.png)
+4. When finished, expand **Setup activity**. Open the reported `http://...:8080/` address in a browser on the Azure VM.
 
 #### 6. Connect to Azure Arc (optional)
 
 1. Read the [Arc requirements](#before-connecting) first. Keep the servers you want to connect running.
-2. Click **Azure Arc** and choose those servers. You can connect AD servers without adding the web app.
-3. Click **Start build**, confirm, allow Windows to continue, and enter their local Administrator password in the Windows dialog.
-4. Click **Show details** and check the Azure subscription and server names. If correct, answer `yes` and click **Send response**.
+2. Click **Azure Arc** and choose a prefix or explicit VM names. You can connect AD servers without adding the web app.
+3. Click **Connect servers**, confirm, allow Windows to continue, and enter their local Administrator password in the Windows dialog.
+4. Check the Azure subscription and server names in the confirmation prompt. If correct, answer `yes` and click **Send response**.
 5. When finished, find your servers under **Azure Arc > Machines** in the Azure portal. Azure services may cost money.
 
-![Azure Arc configuration with explicit VM names selected (simulated preview)](./images/lab-launcher-arc.png)
+#### 7. Add Windows 11 clients (optional)
 
-#### 7. Close the window
+1. Finish AD and keep the matching domain controller running. Use the same domain settings and lab password.
+2. Read and follow the registration and evaluation terms at the [Microsoft Evaluation Center](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-11-enterprise).
+3. Select **Windows 11**, choose one or two clients, and start the build. If missing, the English (United States), x64 Windows 11 Enterprise evaluation ISO is downloaded from Microsoft to `F:\VMS\ISO\Windows11EnterpriseEval.iso`; an existing ISO is reused. Allow internet access and enough free space for the download. Each client uses 4 GB RAM and a separate 80 GB dynamically expanding disk; allow enough memory for the host and all running VMs, and enough disk space as the disks grow.
+4. If setup waits for input, connect to the client in Hyper-V Manager and complete any prompts. Microsoft states that its evaluation requires a Microsoft account; follow its current instructions and terms.
+5. Once complete, connect to `LAB-PC01` (and `LAB-PC02`, if selected) and sign in with a lab domain account. Custom prefixes change these names.
 
-Click **Exit** at the top right. If a build is running, choose:
+The evaluation lasts 90 days and requires activation. The ISO download times out after two hours; inspect and remove any `.iso.partial` file before retrying. This scenario uses Generation 2 VMs with Secure Boot and a virtual TPM. ISO image layout, setup prompts, and virtual TPM support must be verified on your host; a failed or stopped build may leave VMs, disks, and temporary plaintext credentials behind. Inspect the guest console and disks before retrying. To remove clients, use **Review VMs** and select only the clients you intend to remove; remove any corresponding AD computer or Arc resources separately.
 
-- **Keep running and exit:** close the window, but let the build continue. Reopen the shortcut to check it later.
-- **Stop and exit:** ask the build to stop, then close when confirmed. Existing VMs and disks stay.
+#### 8. Close the window
+
+Click **Exit** or close the window. If a build is running and supports stopping, the confirmation asks whether to stop it:
+
+- **Yes:** request a stop and wait for it before closing. Existing VMs and disks stay.
+- **No:** keep the build running and exit. Reopen the shortcut to check it later.
 - **Cancel:** stay in the window.
 
-![Exit dialog offering Stop and exit, Keep running and exit, and Cancel during a build (simulated preview)](./images/lab-launcher-exit.png)
+Stopping does not undo completed work. Some installers may keep running inside the lab. If a stop was already requested or the runner does not support stopping, the exit confirmation differs.
 
-Stopping does not undo completed work. Some installers may keep running inside the lab. Use **Exit**, not window **X**, to request a stop.
+#### 9. Review or remove VMs
+
+Select **Review VMs**, then **Scan host VMs**. Select the VMs you intend to remove, review the attached disks, and choose **Review selected VMs for removal**. The final confirmation lists the selected items and explains the safety checks and limitations.
+
+![Simulated VM review preview with no VMs selected](./images/studio-review-preview.png)
 
 <details>
 <summary>More details (optional)</summary>
@@ -175,6 +220,7 @@ Existing guests keep their DNS settings. Inspect old scope-wide DHCP DNS options
 ### Logs, reconnection, and stopping
 
 - Run and elevate under the same host administrator account. Reopening restores the active build, not a new runner. Confirmation prompts expire after 30 minutes.
+- Guest sign-in may fail temporarily while Windows starts. The launcher reports retries without assuming the password is wrong; a timeout still reports the underlying error. Guest setup prompts cannot yet be resolved from the launcher.
 - Logs are in `F:\VMS\Scenarios\Runs\<run-id>`. They may contain VM/subscription details; inspect before sharing. Passwords are not stored in these run records or runner arguments.
 - Stop requests affect only the owning scenario runner, not VM power or Azure resources. Cleanup is not guaranteed; dismiss open credential/sign-in dialogs if stopping is delayed.
 - A sent stop cannot be undone. **Exit when stopped** re-arms closing; stop failures keep the window open. Older runners may not support stopping.
@@ -182,7 +228,7 @@ Existing guests keep their DNS settings. Inspect old scope-wide DHCP DNS options
 
 ### Install on an existing host
 
-Copy the scripts, HTA, and assets from [scenarios](./scenarios) into `F:\VMS\Scenarios`. Upgrade them together after active builds finish; keep existing configuration, ISO, and base disk. Open `LabLauncher.hta` with **Microsoft HTML Application Host**.
+After active builds finish, download the pinned release archive and its checksum from [GitHub Releases](https://github.com/george-markou/Azure-Hyper-V-Lab/releases). Verify the archive's SHA-256 against the checksum, then copy its `app` directory to a local folder and its `scenarios` scripts to `F:\VMS\Scenarios`. Keep existing configuration, ISO, and base disk. Run `LabStudio.exe` from the copied app directory. Upgrade the app and scripts together.
 
 Fresh deployments create the identity configuration automatically. For a first manual installation:
 
@@ -192,7 +238,7 @@ Fresh deployments create the identity configuration automatically. For a first m
     Set-Content -LiteralPath 'F:\VMS\Scenarios\LabLauncher.config.json' -Encoding ASCII
 ```
 
-Use only trusted HTA/scripts. Windows HTML Application Host and ActiveX must be allowed by organizational policy; do not bypass restrictions. Arc also requires [64-bit PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell-on-windows). A disabled button reports its missing prerequisite.
+Use only trusted release files and scripts. Arc also requires [64-bit PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell-on-windows). A disabled scenario button reports its missing prerequisite.
 
 </details>
 
@@ -215,6 +261,8 @@ Everyone joins **Lab Users** and their staff group; managers also join the manag
 ### Create the AD lab
 
 Complete Bootstrap, then use the launcher steps above. Default guests can use 12 GB of RAM, plus host memory. Existing member VMs/disks are never overwritten; an existing DC is checked before reuse. Inspect failed guests for leftover setup credentials.
+
+When rebuilding members with the same DC, the scenario reuses existing sample users, groups, and the sample GPO. It keeps existing user details and passwords, restores missing group memberships and GPO links, and reapplies the sample GPO's Server Manager setting.
 
 ### Choose the number of member servers
 
@@ -318,7 +366,7 @@ Review remaining AD computer/DNS records. Remove IIS/SQL before its DC.
 
 ## Optional Azure Arc lab
 
-The [Arc script](./scenarios/Deploy-ArcScenario.ps1) connects running numbered `LAB-SRV` guests to the host's Azure resource group/region. It creates no VMs. Use `-VmPrefix` for another lab or `-VMName` for explicit targets, including a DC.
+The [Arc script](./scenarios/Deploy-ArcScenario.ps1) connects **all VMs named `LAB-*`**, including DC, SQL, WEB, SRV, and custom names, to the host's Azure resource group/region. All matching VMs must be running; stopped matches are reported, not skipped. It creates no VMs. Use `-VmPrefix` for another prefix or `-VMName` for explicit targets.
 
 ### Before connecting
 
@@ -358,8 +406,19 @@ Disconnect before deleting/rebuilding guests. Start them, then run in elevated *
 
 - **Bare `-Remove` targets all Arc servers owned by this host and shared monitoring resources.**
 - Add `-VMName 'LAB-SRV01'` or `-VmPrefix DEMO` for scoped removal; shared monitoring stays. Explicit VM names take precedence.
+- Prefix removal only selects standard `DC`, `SRV`, `WEB`, and `SQL` numbered names. Use `-VMName` to disconnect custom names.
 - Omit `-UseManagedIdentity` for interactive sign-in.
 - Unrelated resources/extensions are not removed; ownership conflicts require inspection. The resource group is kept.
+
+## Delete the whole lab
+
+**This permanently deletes everything in the resource group**, including unrelated resources. Back up anything you need first.
+
+1. In the Azure portal, open **Resource groups** and select the lab's resource group.
+2. Check that the group contains only resources you are happy to delete.
+3. Select **Delete resource group**, type its name, and confirm.
+
+This deletes the Azure host and its disks, including the nested Hyper-V VMs and their data. Arc servers and monitoring resources in the same group are also deleted. Check for any Arc or other lab resources placed in a different resource group; those remain and need separate cleanup. If you connected other machines that will remain, disconnect their Arc agents before deleting the group.
 
 ## Troubleshooting
 

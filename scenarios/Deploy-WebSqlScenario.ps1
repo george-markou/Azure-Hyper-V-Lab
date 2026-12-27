@@ -62,7 +62,7 @@ function Wait-Guest ([string]$Name, [pscredential]$Credential, [scriptblock]$Tes
             $nextUpdate = (Get-Date).AddMinutes(1)
         }
         if ($InitialSetup -and -not $guidanceShown -and (Get-Date) -ge $started.AddMinutes(1)) {
-            Write-Warning "If $Name is waiting for Windows setup or sign-in, open it in Hyper-V Manager, complete any setup prompts, and sign in as .\Administrator with the lab password. The script will keep trying. Invalid credentials can also mean the password is incorrect."
+            Write-Warning "$Name is taking longer than expected. Guest setup may need input, or the lab password may be incorrect. Setup will keep retrying; the launcher cannot resolve guest setup prompts yet."
             $guidanceShown = $true
         }
         try {
@@ -72,7 +72,7 @@ function Wait-Guest ([string]$Name, [pscredential]$Credential, [scriptblock]$Tes
         catch { $lastError = $_.Exception.Message }
         Start-Sleep -Seconds 10
     }
-    $hint = if ($InitialSetup) { ' Check the guest console for setup prompts and verify the local Administrator password.' } else { '' }
+    $hint = if ($InitialSetup) { ' Guest setup may need input, or the lab password may be incorrect. The launcher cannot resolve guest setup prompts yet.' } else { '' }
     throw "$Name was not ready within $Minutes minutes. Last result: $lastError.$hint"
 }
 

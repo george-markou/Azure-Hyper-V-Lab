@@ -148,7 +148,7 @@ function Wait-Guest ([string]$Name, [pscredential]$Credential, [scriptblock]$Tes
             $nextUpdate = (Get-Date).AddMinutes(1)
         }
         if ($InitialSetup -and -not $guidanceShown -and (Get-Date) -ge $started.AddMinutes(1)) {
-            Write-Warning "If $Name is waiting for Windows setup or sign-in, open it in Hyper-V Manager, complete any setup prompts, and sign in as .\Administrator with the lab password. The script will keep trying. Invalid credentials can also mean the password is incorrect."
+            Write-Warning "$Name is taking longer than expected. Guest setup may need input, or the lab password may be incorrect. Setup will keep retrying; the launcher cannot resolve guest setup prompts yet."
             $guidanceShown = $true
         }
         try {
@@ -158,7 +158,7 @@ function Wait-Guest ([string]$Name, [pscredential]$Credential, [scriptblock]$Tes
         catch { $lastError = $_.Exception.Message }
         Start-Sleep -Seconds 10
     }
-    $hint = if ($InitialSetup) { ' Check the guest console for setup prompts and verify the local Administrator password.' } else { '' }
+    $hint = if ($InitialSetup) { ' Guest setup may need input, or the lab password may be incorrect. The launcher cannot resolve guest setup prompts yet.' } else { '' }
     throw "$Name was not ready within $Minutes minutes. Last result: $lastError.$hint"
 }
 
@@ -360,8 +360,33 @@ Show-LabProgress -Completed 5 -Total 6 -Message 'Adding sample users and Group P
 Invoke-Command -VMName $dcName -Credential $domainCred -ScriptBlock {
     $ErrorActionPreference = 'Stop'
     $root = (Get-ADDomain).DistinguishedName
-    New-ADOrganizationalUnit -Name 'Lab' -Path $root
-    'Users', 'Groups', 'Servers' | ForEach-Object { New-ADOrganizationalUnit -Name $_ -Path "OU=Lab,$root" }
+    $labOu = "OU=Lab,$root"
+    foreach ($ou in @(@{ Name = 'Lab'; Path = $root }, @{ Name = 'Users'; Path = $labOu },
+            @{ Name = 'Groups'; Path = $labOu }, @{ Name = 'Servers'; Path = $labOu })) {
+        $existingOu = @(Get-ADOrganizationalUnit -LDAPFilter "(ou=$($ou.Name))" -SearchBase $ou.Path -SearchScope OneLevel)
+        if ($existingOu.Count -gt 1) { throw "Multiple $($ou.Name) OUs found under $($ou.Path)." }
+        if (-not $existingOu.Count) { New-ADOrganizationalUnit -Name $ou.Name -Path $ou.Path }
+    }
+
+    function Ensure-LabGroup ([string]$Name, [string]$SamAccountName, [string]$Description) {
+        $existing = @(Get-ADGroup -Filter "SamAccountName -eq '$SamAccountName'" -Properties GroupCategory, GroupScope)
+        if ($existing.Count -gt 1) { throw "Multiple groups found for $SamAccountName." }
+        if ($existing.Count) {
+            if ($existing[0].DistinguishedName -ine "CN=$Name,OU=Groups,$labOu" -or
+                $existing[0].GroupCategory -ne 'Security' -or $existing[0].GroupScope -ne 'Global') {
+                throw "Group $SamAccountName already exists but is not the expected lab security group."
+            }
+            return
+        }
+        New-ADGroup -Name $Name -SamAccountName $SamAccountName -GroupScope Global -GroupCategory Security `
+            -Description $Description -Path "OU=Groups,$labOu"
+    }
+
+    function Ensure-LabMembership ([string]$Group, [string]$Member) {
+        $user = Get-ADUser -Identity $Member
+        $existing = @(Get-ADGroupMember -Identity $Group | Where-Object { $_.DistinguishedName -ieq $user.DistinguishedName })
+        if (-not $existing.Count) { Add-ADGroupMember -Identity $Group -Members $Member }
+    }
 
     $company = 'Helios Business Services SA'
     $address = @{
@@ -388,39 +413,55 @@ Invoke-Command -VMName $dcName -Credential $domainCred -ScriptBlock {
         @{ GivenName = 'Panagiotis'; Surname = 'Vasileiou'; SamAccountName = 'panagiotis.vasileiou'; Department = 'Operations'; Title = 'Service Coordinator' }
     )
 
-    New-ADGroup -Name 'Lab Users' -SamAccountName 'Lab Users' -GroupScope Global -GroupCategory Security `
-        -Description "All sample employees of $company (fictional lab)" -Path "OU=Groups,OU=Lab,$root"
+    Ensure-LabGroup -Name 'Lab Users' -SamAccountName 'Lab Users' `
+        -Description "All sample employees of $company (fictional lab)"
     $departmentGroups = @{}
     foreach ($department in $departments) {
-        New-ADGroup -Name "Lab - $($department.Name)" -SamAccountName $department.SamAccountName `
-            -GroupScope Global -GroupCategory Security -Description "$($department.Name) department at $company (fictional lab)" `
-            -Path "OU=Groups,OU=Lab,$root"
-        New-ADGroup -Name "Lab - $($department.Name) Managers" -SamAccountName "$($department.SamAccountName)-MGR" `
-            -GroupScope Global -GroupCategory Security -Description "$($department.Name) managers at $company (fictional lab)" `
-            -Path "OU=Groups,OU=Lab,$root"
+        Ensure-LabGroup -Name "Lab - $($department.Name)" -SamAccountName $department.SamAccountName `
+            -Description "$($department.Name) department at $company (fictional lab)"
+        Ensure-LabGroup -Name "Lab - $($department.Name) Managers" -SamAccountName "$($department.SamAccountName)-MGR" `
+            -Description "$($department.Name) managers at $company (fictional lab)"
         $departmentGroups[$department.Name] = $department.SamAccountName
     }
     foreach ($user in $sampleUsers) {
         $displayName = "$($user.GivenName) $($user.Surname)"
         $email = "$($user.SamAccountName)@$using:DomainName"
-        New-ADUser @address -Name $displayName -GivenName $user.GivenName -Surname $user.Surname -DisplayName $displayName `
-            -SamAccountName $user.SamAccountName -UserPrincipalName $email -EmailAddress $email `
-            -Department $user.Department -Title $user.Title -Description "Fictional lab employee of $company" `
-            -Path "OU=Users,OU=Lab,$root" -AccountPassword $using:Password -Enabled $true
-        Add-ADGroupMember -Identity 'Lab Users' -Members $user.SamAccountName
-        Add-ADGroupMember -Identity $departmentGroups[$user.Department] -Members $user.SamAccountName
+        $existingUser = @(Get-ADUser -Filter "SamAccountName -eq '$($user.SamAccountName)'")
+        if ($existingUser.Count -gt 1) { throw "Multiple users found for $($user.SamAccountName)." }
+        if ($existingUser.Count) {
+            if ($existingUser[0].DistinguishedName -ine "CN=$displayName,OU=Users,$labOu") {
+                throw "User $($user.SamAccountName) already exists but is not the expected lab user."
+            }
+        }
+        else {
+            New-ADUser @address -Name $displayName -GivenName $user.GivenName -Surname $user.Surname -DisplayName $displayName `
+                -SamAccountName $user.SamAccountName -UserPrincipalName $email -EmailAddress $email `
+                -Department $user.Department -Title $user.Title -Description "Fictional lab employee of $company" `
+                -Path "OU=Users,$labOu" -AccountPassword $using:Password -Enabled $true
+        }
+        Ensure-LabMembership -Group 'Lab Users' -Member $user.SamAccountName
+        Ensure-LabMembership -Group $departmentGroups[$user.Department] -Member $user.SamAccountName
     }
     foreach ($department in $departments) {
-        Add-ADGroupMember -Identity "$($department.SamAccountName)-MGR" -Members $department.Manager
+        Ensure-LabMembership -Group "$($department.SamAccountName)-MGR" -Member $department.Manager
     }
     foreach ($server in $using:members) {
-        Get-ADComputer -Identity $server | Move-ADObject -TargetPath "OU=Servers,OU=Lab,$root"
+        $computer = Get-ADComputer -Identity $server
+        $serverOu = "OU=Servers,$labOu"
+        if ($computer.DistinguishedName -ine "CN=$server,$serverOu") {
+            $computer | Move-ADObject -TargetPath $serverOu
+        }
     }
 
-    New-GPO -Name 'Lab - Hide Server Manager at logon' | Out-Null
-    Set-GPRegistryValue -Name 'Lab - Hide Server Manager at logon' -Key 'HKLM\Software\Policies\Microsoft\Windows\Server\ServerManager' `
+    $gpoName = 'Lab - Hide Server Manager at logon'
+    $gpos = @(Get-GPO -All | Where-Object { $_.DisplayName -eq $gpoName })
+    if ($gpos.Count -gt 1) { throw "Multiple GPOs named '$gpoName' exist; resolve the conflict before retrying." }
+    $gpo = if ($gpos.Count) { $gpos[0] } else { New-GPO -Name $gpoName }
+    Set-GPRegistryValue -Guid $gpo.Id -Key 'HKLM\Software\Policies\Microsoft\Windows\Server\ServerManager' `
         -ValueName 'DoNotOpenAtLogon' -Type DWord -Value 1 | Out-Null
-    New-GPLink -Name 'Lab - Hide Server Manager at logon' -Target "OU=Servers,OU=Lab,$root" | Out-Null
+    $target = "OU=Servers,$labOu"
+    $links = @((Get-GPInheritance -Target $target).GpoLinks | Where-Object { $_.GpoId -eq $gpo.Id })
+    if (-not $links.Count) { New-GPLink -Guid $gpo.Id -Target $target | Out-Null }
 }
 
 Show-LabProgress -Completed 6 -Total 6 -Message 'The lab is ready'

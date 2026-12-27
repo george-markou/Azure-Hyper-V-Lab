@@ -87,7 +87,7 @@ foreach ($path in @('F:\VMS', 'F:\VMS\ISO', 'F:\VMS\Disks', 'F:\VMS\Templates', 
 Set-VMHost -VirtualMachinePath 'F:\VMS' -VirtualHardDiskPath 'F:\VMS\Disks' -EnableEnhancedSessionMode $true
 
 Write-Host 'Installing software'
-foreach ($package in @('microsoftazurestorageexplorer', 'az.powershell', 'azcopy10', 'windows-admin-center', 'azure-cli', 'powershell-core', '7zip')) {
+foreach ($package in @('az.powershell', 'azcopy10', 'azure-cli', 'powershell-core')) {
     Write-Host "Installing $package"
     & $chocoPath install $package -y --no-progress
     if ($LASTEXITCODE -ne 0) {
@@ -107,10 +107,10 @@ if (Test-Path -LiteralPath $mslabShortcut) { Remove-Item -LiteralPath $mslabShor
 Copy-Item -Path 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Administrative Tools\Hyper-V Manager.lnk' -Destination 'C:\Users\Public\Desktop\Hyper-V Manager.lnk' -Force
 
 function Install-LabFile {
-    param([string]$FileName)
+    param([string]$FileName, [string]$DestinationDirectory = 'F:\VMS\Scenarios')
 
     $scenarioUrl = "https://raw.githubusercontent.com/george-markou/Azure-Hyper-V-Lab/main/scenarios/$FileName"
-    $scenarioPath = Join-Path 'F:\VMS\Scenarios' $FileName
+    $scenarioPath = Join-Path $DestinationDirectory $FileName
     $scenarioPartial = "$scenarioPath.partial"
     try {
         Invoke-WebRequest -Uri $scenarioUrl -OutFile $scenarioPartial -UseBasicParsing
@@ -132,6 +132,24 @@ function Install-LabFile {
     }
 }
 
+try {
+    $wallpaperDirectory = Join-Path $env:ProgramFiles 'Azure Hyper-V Lab'
+    New-Item -Path $wallpaperDirectory -ItemType Directory -Force | Out-Null
+    if ((Install-LabFile -FileName 'LabWallpaper.bmp' -DestinationDirectory $wallpaperDirectory) -and
+        (Install-LabFile -FileName 'Set-LabWallpaper.ps1' -DestinationDirectory $wallpaperDirectory)) {
+        $wallpaperScript = Join-Path $wallpaperDirectory 'Set-LabWallpaper.ps1'
+        $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $wallpaperSetup = 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\{D0B99F8E-04E7-4B17-9F1D-CC6D5602E88A}'
+        New-Item -Path $wallpaperSetup -Force | Out-Null
+        Set-ItemProperty -Path $wallpaperSetup -Name 'Version' -Value '1,0,0,0'
+        Set-ItemProperty -Path $wallpaperSetup -Name 'StubPath' -Value "`"$windowsPowerShell`" -NoProfile -NonInteractive -File `"$wallpaperScript`""
+        New-ItemProperty -Path $wallpaperSetup -Name 'IsInstalled' -PropertyType DWord -Value 1 -Force | Out-Null
+    }
+}
+catch {
+    Write-Warning "Could not configure the optional desktop wallpaper: $($_.Exception.Message)"
+}
+
 if (Install-LabFile -FileName 'EvaluationCenter.ico') {
     Set-Content -LiteralPath 'C:\Users\Public\Desktop\Microsoft Evaluation Center.url' -Encoding ASCII -Value @(
         '[InternetShortcut]'
@@ -141,32 +159,143 @@ if (Install-LabFile -FileName 'EvaluationCenter.ico') {
     )
 }
 
-Write-Host 'Installing optional lab scenarios'
+function Install-LabLauncher {
+    param(
+        [string]$ScenarioDirectory,
+        [string]$InstallDirectory,
+        [string]$ReleaseUrl,
+        [string]$Version,
+        $Shell,
+        [string]$DesktopShortcut,
+        [string]$StartMenuShortcut
+    )
+
+    $files = @('Initialize-Lab.ps1', 'Deploy-ADScenario.ps1', 'Deploy-WebSqlScenario.ps1',
+        'Deploy-ArcScenario.ps1', 'Deploy-ClientScenario.ps1', 'Get-LabResetInventory.ps1',
+        'Remove-LabSelectedVMs.ps1', 'Invoke-LabScenario.ps1')
+    $staging = Join-Path $InstallDirectory ('.staging-' + [guid]::NewGuid().ToString('N'))
+    $versionDirectory = Join-Path $InstallDirectory $Version
+    $mutex = $null
+    $owned = $false
+    $keepStaging = $false
+    try {
+        New-Item -Path $staging -ItemType Directory -Force | Out-Null
+        $archive = Join-Path $staging 'launcher.zip'
+        $checksum = Join-Path $staging 'launcher.sha256'
+        Invoke-WebRequest -Uri "$ReleaseUrl/LabStudio-win-x64.zip" -OutFile $archive -UseBasicParsing
+        Invoke-WebRequest -Uri "$ReleaseUrl/LabStudio-win-x64.sha256" -OutFile $checksum -UseBasicParsing
+        $expectedHash = (Get-Content -LiteralPath $checksum -Raw).Trim()
+        if ($expectedHash -notmatch '^[0-9a-fA-F]{64}$' -or
+            (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expectedHash) {
+            throw 'Launcher release checksum is invalid or does not match the download.'
+        }
+
+        $contents = Join-Path $staging 'contents'
+        Expand-Archive -LiteralPath $archive -DestinationPath $contents
+        $appFiles = @('LabStudio.exe', 'LabStudio.dll', 'LabStudio.runtimeconfig.json')
+        $appDirectory = Join-Path $contents 'app'
+        $scripts = Join-Path $contents 'scenarios'
+        foreach ($path in @($appFiles | ForEach-Object { Join-Path $appDirectory $_ }) + @($files | ForEach-Object { Join-Path $scripts $_ })) {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
+                throw "Launcher release is missing a required file: $path"
+            }
+        }
+
+        $mutexName = if ($env:OS -eq 'Windows_NT') { 'Global\AzureHyperVLab-ScenarioRunner' } else { 'AzureHyperVLab-ScenarioRunner' }
+        $mutex = [System.Threading.Mutex]::new($false, $mutexName)
+        try { $owned = $mutex.WaitOne(0) }
+        catch [System.Threading.AbandonedMutexException] { $owned = $true }
+        if (-not $owned -or (Test-Path -LiteralPath (Join-Path $ScenarioDirectory 'Runs\active-run.json'))) {
+            throw 'A lab run may be active. Wait for it to finish before installing the launcher.'
+        }
+
+        if (Test-Path -LiteralPath $versionDirectory) {
+            $installedHash = Join-Path $versionDirectory 'release.sha256'
+            if (-not (Test-Path -LiteralPath $installedHash -PathType Leaf) -or
+                (Get-Content -LiteralPath $installedHash -Raw).Trim() -ne $expectedHash) {
+                throw "The installed launcher version differs from the release: $versionDirectory"
+            }
+        }
+        else {
+            Set-Content -LiteralPath (Join-Path $contents 'release.sha256') -Value $expectedHash -Encoding ASCII
+            Move-Item -LiteralPath $contents -Destination $versionDirectory
+        }
+
+        $installedApp = Join-Path $versionDirectory 'app\LabStudio.exe'
+        $installedScripts = Join-Path $versionDirectory 'scenarios'
+        $installedAppDirectory = Join-Path $versionDirectory 'app'
+        foreach ($path in @($appFiles | ForEach-Object { Join-Path $installedAppDirectory $_ }) + @($files | ForEach-Object { Join-Path $installedScripts $_ })) {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
+                throw "Installed launcher is missing a required file: $path"
+            }
+        }
+        $backup = Join-Path $staging 'backup'
+        New-Item -Path $backup -ItemType Directory | Out-Null
+        foreach ($file in $files) {
+            $destination = Join-Path $ScenarioDirectory $file
+            if (Test-Path -LiteralPath $destination) {
+                if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) { throw "Scenario path is not a file: $destination" }
+                Copy-Item -LiteralPath $destination -Destination (Join-Path $backup $file)
+            }
+        }
+        $changed = [System.Collections.Generic.List[string]]::new()
+        try {
+            foreach ($file in $files) {
+                $changed.Add($file)
+                Copy-Item -LiteralPath (Join-Path $installedScripts $file) -Destination (Join-Path $ScenarioDirectory $file) -Force
+            }
+        }
+        catch {
+            $failure = $_.Exception.Message
+            $rollbackErrors = @()
+            foreach ($file in $changed) {
+                $destination = Join-Path $ScenarioDirectory $file
+                $previous = Join-Path $backup $file
+                try {
+                    if (Test-Path -LiteralPath $previous) { Copy-Item -LiteralPath $previous -Destination $destination -Force }
+                    elseif (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Force }
+                }
+                catch { $rollbackErrors += "${file}: $($_.Exception.Message)" }
+            }
+            if ($rollbackErrors.Count) {
+                $keepStaging = $true
+                throw "Scenario installation failed: $failure. Rollback failed: $($rollbackErrors -join '; '). Backups retained in $backup"
+            }
+            throw "Scenario installation failed and previous files were restored: $failure"
+        }
+
+        foreach ($shortcutPath in @($StartMenuShortcut, $DesktopShortcut)) {
+            $shortcut = $Shell.CreateShortcut($shortcutPath)
+            $shortcut.TargetPath = $installedApp
+            $shortcut.WorkingDirectory = $ScenarioDirectory
+            $shortcut.IconLocation = "$installedApp,0"
+            $shortcut.Save()
+        }
+    }
+    finally {
+        if ($owned) { $mutex.ReleaseMutex() }
+        if ($mutex) { $mutex.Dispose() }
+        if (-not $keepStaging -and (Test-Path -LiteralPath $staging)) { Remove-Item -LiteralPath $staging -Recurse -Force }
+    }
+}
+
 Write-Host 'Writing the lab launcher identity configuration'
 @{ useManagedIdentity = [bool]$UseManagedIdentity } | ConvertTo-Json |
     Set-Content -LiteralPath 'F:\VMS\Scenarios\LabLauncher.config.json' -Encoding ASCII
-foreach ($file in 'Initialize-Lab.ps1', 'Deploy-ADScenario.ps1', 'Deploy-WebSqlScenario.ps1', 'Deploy-ArcScenario.ps1') {
-    Install-LabFile -FileName $file | Out-Null
+
+Write-Host 'Installing the C# launcher and lab scenarios'
+Install-LabLauncher -ScenarioDirectory 'F:\VMS\Scenarios' `
+    -InstallDirectory (Join-Path $env:ProgramFiles 'Azure Hyper-V Lab\Launcher') `
+    -ReleaseUrl 'https://github.com/george-markou/Azure-Hyper-V-Lab/releases/download/launcher-v0.1.0' `
+    -Version 'launcher-v0.1.0' -Shell $shell `
+    -DesktopShortcut 'C:\Users\Public\Desktop\Hyper-V Lab Studio.lnk' `
+    -StartMenuShortcut (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Hyper-V Lab Studio.lnk')
+
+foreach ($name in 'Azure Hyper-V Lab', 'Deploy AD Lab', 'Deploy IIS and SQL Lab', 'Connect Lab to Azure Arc') {
+    $oldShortcut = "C:\Users\Public\Desktop\$name.lnk"
+    if (Test-Path -LiteralPath $oldShortcut) { Remove-Item -LiteralPath $oldShortcut -Force }
 }
-if (Install-LabFile -FileName 'LabLauncher.hta') {
-    try {
-        if (-not (Install-LabFile -FileName 'Invoke-LabScenario.ps1')) { throw 'The lab runner could not be installed.' }
-        if (-not (Install-LabFile -FileName 'LabLauncher.ico')) { throw 'The launcher icon could not be installed.' }
-        if (-not (Install-LabFile -FileName 'LabBanner.png')) { throw 'The launcher banner could not be installed.' }
-        $htmlHost = Join-Path $env:SystemRoot 'System32\mshta.exe'
-        if (-not (Test-Path -LiteralPath $htmlHost)) { throw "Windows HTML Application Host not found: $htmlHost" }
-        $shortcut = $shell.CreateShortcut('C:\Users\Public\Desktop\Azure Hyper-V Lab.lnk')
-        $shortcut.TargetPath = $htmlHost
-        $shortcut.Arguments = '"F:\VMS\Scenarios\LabLauncher.hta"'
-        $shortcut.WorkingDirectory = 'F:\VMS\Scenarios'
-        $shortcut.IconLocation = 'F:\VMS\Scenarios\LabLauncher.ico,0'
-        $shortcut.Save()
-        foreach ($name in 'Deploy AD Lab', 'Deploy IIS and SQL Lab', 'Connect Lab to Azure Arc') {
-            $oldShortcut = "C:\Users\Public\Desktop\$name.lnk"
-            if (Test-Path -LiteralPath $oldShortcut) { Remove-Item -LiteralPath $oldShortcut -Force }
-        }
-    }
-    catch { Write-Warning "Could not configure the optional lab launcher: $($_.Exception.Message)" }
-}
+$oldStartMenuShortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Azure Hyper-V Lab.lnk'
+if (Test-Path -LiteralPath $oldStartMenuShortcut) { Remove-Item -LiteralPath $oldStartMenuShortcut -Force }
 
 Write-Host 'Host configuration completed successfully.'

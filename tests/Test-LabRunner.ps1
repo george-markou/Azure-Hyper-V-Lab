@@ -21,7 +21,7 @@ if ($custom.DomainName -ne 'demo.example' -or $custom.NetBiosName -ne 'DEMO' -or
 $web = ConvertFrom-LabScenarioRequest -Json '{"domainName":"demo.example"}' -ScenarioName web
 if ($web.DomainName -ne 'demo.example' -or $web.NetBiosName -ne 'CORP') { throw 'Web request defaults or override failed.' }
 if ((ConvertFrom-LabScenarioRequest -Json '{}' -ScenarioName arc).VmPrefix -ne 'LAB') { throw 'Arc must default to LAB.' }
-foreach ($scenario in 'ad', 'web') {
+foreach ($scenario in 'ad', 'web', 'client') {
     $environment = ConvertFrom-LabScenarioRequest -Json '{"vmPrefix":"demo","dcIp":"172.16.0.6"}' -ScenarioName $scenario
     if ($environment.VmPrefix -ne 'DEMO' -or $environment.DcIp -ne '172.16.0.6') { throw 'Environment parameters were not preserved.' }
     for ($octet = 0; $octet -le 256; $octet++) {
@@ -39,6 +39,15 @@ foreach ($scenario in 'ad', 'web') {
         try { ConvertFrom-LabScenarioRequest -Json $invalid -ScenarioName $scenario | Out-Null; throw 'Invalid environment accepted.' }
         catch { if ($_.Exception.Message -eq 'Invalid environment accepted.') { throw } }
     }
+}
+$client = ConvertFrom-LabScenarioRequest -Json '{"clientCount":2,"domainName":"demo.example","vmPrefix":"demo"}' -ScenarioName client
+if ($client.ClientCount -ne 2 -or $client.DomainName -ne 'demo.example' -or $client.VmPrefix -ne 'DEMO' -or
+    (ConvertFrom-LabScenarioRequest -Json '{}' -ScenarioName client).ClientCount -ne 1) {
+    throw 'Windows client parameters were not defaulted or forwarded correctly.'
+}
+foreach ($invalid in @('{"clientCount":0}', '{"clientCount":3}', '{"clientCount":1.5}', '{"clientCount":"2"}', '{"clientCount":null}', '{"memberCount":1}')) {
+    try { ConvertFrom-LabScenarioRequest -Json $invalid -ScenarioName client | Out-Null; throw 'Invalid client request accepted.' }
+    catch { if ($_.Exception.Message -eq 'Invalid client request accepted.') { throw } }
 }
 $arcNames = ConvertFrom-LabScenarioRequest -Json '{"vmNames":["DEMO-SRV01","OTHER-WEB01"]}' -ScenarioName arc
 if (($arcNames.VMName -join ',') -ne 'DEMO-SRV01,OTHER-WEB01' -or $arcNames.ContainsKey('VmPrefix')) {
@@ -98,6 +107,10 @@ catch { $rejected = $true }
 if (-not $rejected) { throw 'Inconsistent root setup progress was accepted.' }
 Set-LabProgressState web ([pscustomobject]@{ Activity = 'IIS and SQL lab'; Text = 'Configuring IIS'; Percent = 71 })
 if ($script:LabStatus.percent -ne 71) { throw 'IIS/SQL stage progress was not recorded.' }
+Set-LabProgressState client ([pscustomobject]@{ Activity = 'Windows 11 client lab'; Text = 'Joining clients (3 of 4 stages complete)'; Percent = 75 })
+if ($script:LabStatus.percent -ne 75 -or $script:LabStatus.stepIndex -ne 3 -or $script:LabStatus.stepCount -ne 4) {
+    throw 'Windows client progress was not recorded correctly.'
+}
 Set-LabProgressState bootstrap ([pscustomobject]@{ Activity = 'Lab bootstrap'; Text = 'Preparing base disk'; Percent = 33 })
 Set-LabProgressState bootstrap ([pscustomobject]@{ Activity = 'Downloading evaluation ISO'; Text = '80% downloaded'; Percent = 80 })
 if ($script:LabStatus.percent -ne 33) { throw 'Bootstrap child progress overwrote the completed-step percentage.' }

@@ -11,8 +11,8 @@
     The approach follows Microsoft's Azure Arc Jumpstart ArcBox.
 .EXAMPLE
     .\Deploy-ArcScenario.ps1
-    Connects every running numbered LAB-SRV guest. Use -VmPrefix for another environment
-    or -VMName to select explicit guests.
+    Connects every guest whose name begins LAB-. All matching guests must be running.
+    Use -VmPrefix for another prefix or -VMName to select explicit guests.
 .EXAMPLE
     .\Deploy-ArcScenario.ps1 -EnableMonitoring
     Also collects the 10 default OpenTelemetry metrics, which are free to ingest.
@@ -325,9 +325,12 @@ if ($Remove) {
 ### 1. Choose and check the guests ###
 Show-LabProgress -Completed 1 -Message 'Reviewing and checking the selected guests'
 if (-not $VMName) {
-    $memberPattern = '^' + [regex]::Escape($VmPrefix) + '-SRV[0-9]+$'
-    $VMName = @(Get-VM | Where-Object { $_.Name -match $memberPattern -and $_.State -eq 'Running' } | Select-Object -ExpandProperty Name)
-    if (-not $VMName) { throw "No running $VmPrefix-SRV numbered guests were found. Run Deploy-ADScenario.ps1 first, or use -VMName." }
+    $prefixPattern = '^' + [regex]::Escape($VmPrefix) + '-.+'
+    $guests = @(Get-VM | Where-Object { $_.Name -match $prefixPattern } | Sort-Object Name)
+    if (-not $guests) { throw "No VMs named $VmPrefix-* were found. Check the prefix or use -VMName." }
+    $VMName = @($guests | Select-Object -ExpandProperty Name)
+    $notRunning = @($guests | Where-Object { $_.State -ne 'Running' } | Select-Object -ExpandProperty Name)
+    if ($notRunning) { throw "All VMs matching $VmPrefix-* must be running. Start or resume: $($notRunning -join ', ')." }
 }
 Write-Host "Servers:        $($VMName -join ', ')"
 Write-Host "Monitoring:     $(if ($EnableMonitoring) { 'default OpenTelemetry metrics' } else { 'off' })"

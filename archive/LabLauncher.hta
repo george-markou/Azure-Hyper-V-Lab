@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Archived legacy launcher; new installations use the C# launcher. -->
 <html>
 <head>
   <meta http-equiv="X-UA-Compatible" content="IE=9" />
@@ -148,6 +149,90 @@
       .panel-body { padding: 16px; }
       h1 { font-size: 26px; }
     }
+    body { background: #f5f7fc; color: #172641; }
+    .sidebar { display: none; }
+    .workspace { width: 100%; }
+    .topbar { max-width: 1260px; margin: auto; padding: 20px 32px; background: #f5f7fc; border: 0; color: #5d708a; }
+    .topbar strong { color: #245fc4; }
+    .header-mark { display: inline-block; width: 38px; height: 38px; margin-right: 10px; border-radius: 10px; background: #245fc4; color: white; text-align: center; line-height: 38px; font-size: 20px; font-weight: bold; vertical-align: middle; }
+    .header-label { margin-left: 12px; padding-left: 12px; border-left: 1px solid #dfe6f2; font-size: 11px; }
+    .header-status { display: inline-block; margin-right: 12px; padding: 7px 12px; border: 1px solid #e4eaf4; border-radius: 20px; background: white; white-space: nowrap; }
+    .topbar-actions { width: 240px; }
+    .main { max-width: 1260px; padding: 0 32px 32px; }
+    .hero { position: relative; overflow: hidden; min-height: 150px; padding: 30px 38px; margin: 8px 0 18px; border-radius: 16px; background: #1a4a93; background: linear-gradient(112deg, #17335f, #1a4a93 58%, #245fc4); color: white; }
+    .hero-background { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+    .hero .eyebrow { position: relative; color: #dceaff; }
+    .hero h1 { position: relative; font-size: 36px; margin: 8px 0; }
+    .hero .intro { position: relative; color: #e3edff; margin: 0; font-size: 14px; }
+    .hero-art { position: absolute; right: 40px; top: 20px; width: 180px; height: 110px; }
+    .hero-detail { min-height: 0; padding: 18px 0 12px; background: transparent; color: #172641; }
+    .hero-detail .eyebrow { color: #245fc4; }
+    .hero-detail .intro { color: #596c85; }
+    .back-home { display: none; padding: 4px 0; border: 0; background: transparent; color: #2459b3; font-size: 13px; }
+    .dashboard-heading { color: #253854; margin: 24px 0 12px; }
+    .journey { width: 100%; border: 0; background: transparent; border-spacing: 0; margin: 0 0 20px; }
+    .journey td, .journey td:last-child { border: 0; padding: 0 8px 16px; }
+    .step-button { position: relative; height: 212px; padding: 18px; border: 1px solid #e4eaf4; border-radius: 14px; background: white; color: #253854; vertical-align: top; }
+    .tile-content { position: absolute; top: 18px; right: 18px; left: 18px; }
+    .step-button:hover { border-color: #a4bef3; background: #f8fbff; }
+    .step-button.active { background: #edf4ff; color: #245fc4; border-color: #a4bef3; }
+    .step-button strong { margin: 0; font-size: 16px; }
+    .step-button small { margin: 5px 0 0; font-size: 13px; color: #596c85; }
+    .step-button small.tile-state { max-height: 3em; overflow: hidden; color: #2459b3; font-size: 11px; font-weight: 600; }
+    .step-button:disabled { background: #f9fafd; color: #768398; }
+    .tile-icon { display: block; width: 42px; height: 42px; margin-bottom: 10px; padding: 9px; border-radius: 11px; background: #eaf1ff; color: #3569da; }
+    .tile-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    #step-ad .tile-icon { background: #f0ecff; color: #6c56c8; }
+    #step-web .tile-icon { background: #e2f6fa; color: #087c9b; }
+    #step-client .tile-icon { background: #e4f7f1; color: #168a71; }
+    .tile-prerequisite { display: inline-block; margin-top: 8px; padding: 4px 8px; border-radius: 6px; background: #fff7e6; color: #805a10; font-size: 11px; font-weight: 600; }
+    .tile-action { position: absolute; right: 18px; bottom: 14px; left: 18px; color: #3568cf; font-size: 12px; font-weight: 600; }
+    .tile-arrow { float: right; font-size: 18px; line-height: 15px; }
+    #step-bootstrap { height: 100px; border-color: #acc9ff; background: #f8fbff; }
+    #step-bootstrap .tile-icon { float: left; margin: 6px 18px 0 0; }
+    #step-bootstrap strong { margin-top: 8px; }
+    #step-bootstrap #bootstrap-state { position: absolute; right: 130px; top: 34px; padding: 5px 9px; border-radius: 6px; background: #edf5ff; color: #2459b3; font-weight: 600; }
+    #step-bootstrap .tile-action { right: 18px; bottom: 30px; left: auto; width: 100px; padding: 9px; border-radius: 8px; background: #e7efff; }
+    #step-bootstrap .tile-state { margin-left: 60px; padding-right: 245px; }
+    .notice { background: #f0f5fc; border-color: #dce7f5; color: #455e7f; }
+    .panel, .summary td { border-color: #e2e9f2; border-radius: 12px; }
+    .run { background: #1468dc; border-color: #1468dc; }
+    .run:hover { background: #0b57bf; }
+    .secondary { color: #245fc4; background: white; border-color: #dce5ef; }
+    .footer { border-top: 1px solid #e4eaf3; padding-top: 18px; color: #5d708a; font-size: 11px; }
+    .footer a { color: #2459b3; margin-right: 14px; }
+    .footer-layout { width: 100%; border-collapse: collapse; }
+    .footer-layout td { vertical-align: top; }
+    .footer-links { text-align: right; }
+    .reset-section { margin: 8px 0 24px; padding: 18px 20px; border: 1px solid #e6ebf3; border-radius: 14px; background: white; }
+    .reset-section p { margin: 4px 0 0; color: #596c85; font-size: 12px; }
+    .reset-section button { float: right; margin-left: 16px; }
+    #requirements { white-space: pre-wrap; word-wrap: break-word; }
+    .bootstrap-files { margin: 12px 0; padding: 12px; background: #f5f8fd; border: 1px solid #e2e9f2; border-radius: 8px; font-size: 12px; word-wrap: break-word; }
+    .bootstrap-files div { padding: 3px 0; }
+    .elapsed { color: #596c85; font-size: 12px; }
+    @media (max-width: 850px) {
+      .sidebar { display: none !important; }
+      .hero-art { display: none; }
+      .header-label { display: none; }
+      .topbar-actions { width: 200px; }
+    }
+    @media (max-width: 620px) {
+      .journey, .journey tbody, .journey tr, .journey td { display: block; width: 100%; }
+      .journey td, .journey td:last-child { padding: 0 0 8px; }
+      .step-button { height: 200px; }
+      .step-button small { display: block; }
+    }
+    @media (max-width: 540px) {
+      #step-bootstrap { height: 175px; }
+      #step-bootstrap #bootstrap-state { right: 18px; top: 18px; }
+      #step-bootstrap .tile-action { bottom: 14px; }
+      #step-bootstrap .tile-state { padding-right: 0; }
+      .header-status { display: none; }
+      .topbar-actions { width: 70px; }
+      .footer-layout, .footer-layout tbody, .footer-layout tr, .footer-layout td { display: block; width: 100%; }
+      .footer-links { text-align: left; }
+    }
   </style>
   <script type="text/javascript">
     var root = "F:\\VMS\\Scenarios\\";
@@ -158,6 +243,7 @@
     var activityExpanded = false;
     var detailsTab = "activity";
     var environmentKnown = true;
+    var bootstrapFilesPresent = false;
     var scenarioRunStatuses = {};
     var sidebarStatusLabels = { starting: "Starting", running: "Running", waiting: "Needs confirmation", stopping: "Stopping", completed: "Completed", failed: "Failed", cancelled: "Cancelled" };
     var exitApproved = false;
@@ -170,19 +256,22 @@
       bootstrap: { file: "Initialize-Lab.ps1", title: "Lab bootstrap", ps7: false },
       ad: { file: "Deploy-ADScenario.ps1", title: "Active Directory lab", ps7: false },
       web: { file: "Deploy-WebSqlScenario.ps1", title: "IIS and SQL lab", ps7: false },
-      arc: { file: "Deploy-ArcScenario.ps1", title: "Azure Arc lab", ps7: true }
+      arc: { file: "Deploy-ArcScenario.ps1", title: "Azure Arc lab", ps7: true },
+      client: { file: "Deploy-ClientScenario.ps1", title: "Windows 11 client lab", ps7: false }
     };
     var scenarioViews = {
       bootstrap: { title: "Prepare your lab once", eyebrow: "00 / PREPARATION", subtitle: "Download the evaluation ISO and create the shared guest base disk." },
       ad: { title: "Build your Active Directory lab", eyebrow: "01 / FOUNDATION", subtitle: "A guided foundation for your next Windows environment." },
       web: { title: "Add an application to your lab", eyebrow: "02 / APPLICATION", subtitle: "Two new domain-joined guests. Your Zava meals application." },
-      arc: { title: "Connect your lab to Azure", eyebrow: "03 / HYBRID MANAGEMENT", subtitle: "Choose existing guests, review the target list, then connect." }
+      arc: { title: "Connect your lab to Azure", eyebrow: "03 / HYBRID MANAGEMENT", subtitle: "Choose existing guests, review the target list, then connect." },
+      client: { title: "Add Windows 11 clients", eyebrow: "04 / CLIENTS", subtitle: "Create domain-joined desktops for your lab users." }
     };
     var setupSteps = {
       bootstrap: ["Prepare evaluation ISO", "Prepare reusable base disk", "Verify bootstrap files"],
       ad: ["Check prerequisites", "Use the prepared base disk", "Prepare domain controller", "Configure environment DNS", "Create and join member servers", "Add sample users and Group Policy"],
       web: ["Check existing AD environment", "Create and join SQL server", "Create and join web server", "Install SQL Server Express", "Configure database and firewall", "Install IIS and Zava application", "Verify application and database"],
-      arc: ["Check Azure access", "Review and check guests", "Connect guests to Azure Arc", "Verify Azure connections"]
+      arc: ["Check Azure access", "Review and check guests", "Connect guests to Azure Arc", "Verify Azure connections"],
+      client: ["Check AD and Windows 11 ISO", "Create client disks", "Start clients with Secure Boot and TPM", "Join clients to the domain"]
     };
     function setText(id, text) {
       var element = document.getElementById(id);
@@ -206,6 +295,13 @@
       overlay.style.height = height;
     }
     function showScenario(id) {
+      document.getElementById("home-choices").style.display = id ? "none" : "block";
+      document.getElementById("home-notice").style.display = id ? "none" : "block";
+      document.getElementById("back-home").style.display = id ? "inline-block" : "none";
+      document.getElementById("hero-art").style.display = id ? "none" : "";
+      document.getElementById("hero-background").style.display = id ? "none" : "";
+      document.getElementById("page-hero").className = id ? "hero hero-detail" : "hero";
+      document.getElementById("summary-panel").style.display = id ? "" : "none";
       for (var key in scenarios) {
         if (!scenarios.hasOwnProperty(key)) { continue; }
         document.getElementById("run-" + key).className = "nav" + (key === id ? " active" : "");
@@ -215,9 +311,11 @@
         document.getElementById("guide-" + key).style.display = key === id ? "block" : "none";
       }
       setText("breadcrumb-title", id ? scenarios[id].title : "Choose a scenario");
-      setText("page-title", id ? scenarioViews[id].title : "Build your next Windows lab");
-      setText("page-eyebrow", id ? scenarioViews[id].eyebrow : "Build / Explore / Learn");
+      setText("page-title", id ? scenarioViews[id].title : "Welcome to your lab.");
+      setText("page-eyebrow", id ? scenarioViews[id].eyebrow : "Your learning space");
       setText("page-subtitle", id ? scenarioViews[id].subtitle : "Prepare once, build an environment, then add an application or connect it to Azure.");
+      setText("platform-name", id === "client" ? "Windows 11 Enterprise" : "Windows Server 2025");
+      setText("platform-details", id === "client" ? "Evaluation / Desktop" : "Datacenter / Desktop Experience");
     }
     function updateEnvironment() {
       var prefix = document.getElementById("vm-prefix").value.replace(/^\s+|\s+$/g, "").toUpperCase();
@@ -225,7 +323,7 @@
       var netbios = document.getElementById("netbios-name").value.replace(/^\s+|\s+$/g, "");
       var mapAvailable = environmentKnown && (selectedScenario === "ad" || selectedScenario === "web");
       document.getElementById("environment-map").style.display = mapAvailable ? "block" : "none";
-      setText("map-note", mapAvailable ? "Configured topology preview, not live VM state." : environmentKnown ? "The AD topology preview is available when configuring AD or IIS + SQL. Review Arc targets in Setup activity before confirming." : "Reconnected build: settings are not restored into this form. Show Setup activity for the recorded environment and VM names.");
+      setText("map-note", mapAvailable ? "Configured topology preview, not live VM state." : environmentKnown ? "The AD topology preview is available when configuring AD or IIS + SQL. Review build details in Setup activity." : "Reconnected build: settings are not restored into this form. Show Setup activity for the recorded environment and VM names.");
       if (selectedScenario === "bootstrap") {
         setText("environment-summary", "Shared preparation");
         setText("domain-summary", "ISO + read-only base disk / no guests");
@@ -234,8 +332,8 @@
         setText("domain-summary", "Show Setup activity for environment details");
       } else if (selectedScenario === "arc") {
         var explicit = document.getElementById("arc-target-mode").value === "explicit";
-        setText("environment-summary", explicit ? "Explicit VM selection" : (prefix || "Not set") + " / AD members");
-        setText("domain-summary", explicit ? document.getElementById("arc-vm-names").value || "Enter exact VM names" : "Running numbered " + (prefix || "<prefix>") + "-SRV guests");
+        setText("environment-summary", explicit ? "Explicit VM selection" : (prefix || "Not set") + " / All matching VMs");
+        setText("domain-summary", explicit ? document.getElementById("arc-vm-names").value || "Enter exact VM names" : "All VM names beginning " + (prefix || "<prefix>") + "-; must be running");
       } else {
         setText("environment-summary", (prefix || "Not set") + " / " + (netbios || "Not set"));
         setText("domain-summary", domain || "DNS domain not set");
@@ -290,6 +388,39 @@
       }
       return "";
     }
+    function updateBootstrapFiles(files) {
+      var iso = files.FileExists("F:\\VMS\\ISO\\WindowsServer2025Eval.iso");
+      var disk = files.FileExists("F:\\VMS\\Templates\\WS2025-Base.vhdx");
+      bootstrapFilesPresent = iso && disk;
+      var state = !bootstrapFilesPresent ? "Not completed" : scenarioRunStatuses.bootstrap === "failed" ? "Needs attention" :
+        scenarioRunStatuses.bootstrap === "completed" ? "Ready" : "Files found";
+      setText("bootstrap-state", state);
+      setText("header-status", bootstrapFilesPresent ? "Bootstrap: " + state : "Getting started");
+      setText("iso-state", iso ? "Found" : "Missing");
+      setText("disk-state", disk ? "Found" : "Missing");
+      updateBootstrapActions();
+    }
+    function updateBootstrapActions() {
+      var bootstrap = selectedScenario === "bootstrap";
+      document.getElementById("bootstrap-present-note").style.display = bootstrap && bootstrapFilesPresent ? "block" : "none";
+      if (bootstrap && !activeRun) {
+        document.getElementById("start-build").disabled = bootstrapFilesPresent;
+        setText("start-build", bootstrapFilesPresent ? "Files already present" : "Start Bootstrap");
+      }
+    }
+    function updateElapsed(end, terminal) {
+      if (!activeRun) { return; }
+      if (!isFinite(end) || end < activeRun.started) {
+        setText("build-elapsed", terminal ? "Duration unavailable" : "Elapsed time unavailable");
+        return;
+      }
+      var seconds = Math.floor((end - activeRun.started) / 1000);
+      var hours = Math.floor(seconds / 3600);
+      var minutes = Math.floor(seconds % 3600 / 60);
+      seconds = seconds % 60;
+      setText("build-elapsed", (terminal ? "Duration: " : "Elapsed: ") +
+        hours + "h " + minutes + "m " + seconds + "s");
+    }
     function arcArguments(files) {
       var configPath = root + "LabLauncher.config.json";
       if (!files.FileExists(configPath)) { throw new Error("Launcher configuration is missing. Rerun host setup or follow the README installation steps."); }
@@ -303,6 +434,7 @@
       if (!scenarios.hasOwnProperty(id) || !sidebarStatusLabels.hasOwnProperty(status)) { throw new Error("Unknown scenario status."); }
       scenarioRunStatuses[id] = status;
       setText("file-" + id, sidebarStatusLabels[status]);
+      setText("tile-status-" + id, sidebarStatusLabels[status]);
       document.getElementById("file-" + id).className = "file-status state-" + status;
     }
     function initialize(reconnect) {
@@ -312,17 +444,23 @@
       try {
         var files = new ActiveXObject("Scripting.FileSystemObject");
         var shell = new ActiveXObject("WScript.Shell");
+        updateBootstrapFiles(files);
+        var requirements = [];
         for (var id in scenarios) {
           if (!scenarios.hasOwnProperty(id)) { continue; }
           var scenario = scenarios[id];
           var missing = missingRequirement(files, scenario, executable(shell, files, scenario));
+          if (missing) { requirements.push(scenario.title + ": " + missing); }
           document.getElementById("run-" + id).disabled = !!missing;
           document.getElementById("step-" + id).disabled = !!missing;
           setText("file-" + id, missing || sidebarStatusLabels[scenarioRunStatuses[id]] || "Ready");
+          setText("tile-status-" + id, missing || sidebarStatusLabels[scenarioRunStatuses[id]] || "");
           document.getElementById("file-" + id).className = "file-status" + (!missing && scenarioRunStatuses[id] ? " state-" + scenarioRunStatuses[id] : "");
         }
+        setText("requirements", requirements.join("\r\n"));
+        document.getElementById("requirements").style.display = requirements.length ? "block" : "none";
         updateEnvironment();
-        setText("status", "Choose a scenario to get started.");
+        setText("status", "");
         if (reconnect !== false) {
           var recordPath = files.FileExists(activeRunPath) ? activeRunPath : savedRunPath;
           if (files.FileExists(recordPath)) {
@@ -356,30 +494,40 @@
         selectedScenario = id;
         environmentKnown = true;
         showScenario(id);
+        document.getElementById(id === "arc" ? "arc-prefix-slot" : "advanced-prefix-slot").appendChild(document.getElementById("prefix-field"));
         document.getElementById("build-panel").style.display = "block";
         document.getElementById("setup-fields").style.display = id === "bootstrap" ? "none" : "block";
         document.getElementById("domain-fields").style.display = id === "arc" || id === "bootstrap" ? "none" : "block";
         document.getElementById("arc-target-fields").style.display = id === "arc" ? "block" : "none";
         document.getElementById("member-field").style.display = id === "ad" ? "inline-block" : "none";
+        document.getElementById("client-field").style.display = id === "client" ? "inline-block" : "none";
         document.getElementById("build-monitor").style.display = "none";
         document.getElementById("monitor-idle").style.display = "block";
         document.getElementById("prompt-panel").style.display = "none";
         document.getElementById("start-build").disabled = false;
         setText("start-build", id === "bootstrap" ? "Start Bootstrap" : "Start build");
+        if (id === "bootstrap") { updateBootstrapFiles(files); }
+        else { updateBootstrapActions(); }
         document.getElementById("close-setup").disabled = false;
         setText("build-title", "Configure " + scenario.title);
         setText("setup-note", id === "bootstrap" ? "Prepare the ISO and base disk once. Valid existing files are reused; no guests are created." : id === "arc" ? "Choose existing guests. Review the subscription and guest list before confirming." : id === "ad" ? "Choose a unique prefix, domain, and unused DC address." : "Use the same prefix, domain, DC address, and password as your AD environment.");
         updateArcTarget();
         chooseDetailsTab("activity");
         setActivityExpanded(false);
-        document.getElementById("build-panel").scrollIntoView();
+        setText("status", "");
+        if (window.scrollTo) { window.scrollTo(0, 0); }
+        document.getElementById("back-home").focus();
       } catch (error) { setText("status", "Could not prepare the scenario: " + error.message); }
     }
     function closeSetup() {
       if (activeRun) { return; }
+      var previousScenario = selectedScenario;
       document.getElementById("build-panel").style.display = "none";
       selectedScenario = null;
       showScenario(null);
+      if (previousScenario && !document.getElementById("step-" + previousScenario).disabled) {
+        document.getElementById("step-" + previousScenario).focus();
+      }
     }
     function buildOptions(id) {
       if (id === "bootstrap") { return {}; }
@@ -425,6 +573,11 @@
         if (!/^[1-4]$/.test(count)) { throw new Error("Select between one and four AD member servers."); }
         options.memberCount = Number(count);
       }
+      if (id === "client") {
+        var clientCount = document.getElementById("client-count").value;
+        if (!/^[1-2]$/.test(clientCount)) { throw new Error("Select one or two Windows 11 clients."); }
+        options.clientCount = Number(clientCount);
+      }
       return options;
     }
     function updateArcTarget() {
@@ -432,6 +585,13 @@
       document.getElementById("arc-explicit-field").style.display = explicit ? "block" : "none";
       document.getElementById("vm-prefix").disabled = !!activeRun || explicit;
       updateEnvironment();
+    }
+    function toggleAdvanced() {
+      var fields = document.getElementById("advanced-fields");
+      var expanded = fields.style.display !== "none";
+      fields.style.display = expanded ? "none" : "block";
+      document.getElementById("toggle-advanced").setAttribute("aria-expanded", expanded ? "false" : "true");
+      setText("toggle-advanced", expanded ? "Show advanced settings" : "Hide advanced settings");
     }
     function writeJson(files, path, value) {
       var stream = files.CreateTextFile(path, true, true);
@@ -460,9 +620,11 @@
     function setBusy(busy) {
       document.getElementById("start-build").disabled = busy;
       document.getElementById("close-setup").disabled = busy;
+      document.getElementById("back-home").disabled = busy;
       document.getElementById("domain-name").disabled = busy;
       document.getElementById("netbios-name").disabled = busy;
       document.getElementById("member-count").disabled = busy;
+      document.getElementById("client-count").disabled = busy;
       document.getElementById("dc-ip").disabled = busy;
       document.getElementById("arc-target-mode").disabled = busy;
       document.getElementById("arc-vm-names").disabled = busy;
@@ -498,11 +660,13 @@
       renderSetupTimeline({ status: "starting", percent: -1 });
       setText("build-alert", "");
       document.getElementById("build-alert").style.display = "none";
+      document.getElementById("build-disk-hint").style.display = "none";
       setText("build-run-folder", activeRun.directory);
       setProgressBadge("starting", -1);
       document.getElementById("build-progress").className = "progress-fill progress-indeterminate";
       document.getElementById("build-progress").style.width = "100%";
       setText("build-log", "");
+      updateElapsed(new Date().getTime(), false);
       chooseDetailsTab("activity");
       setActivityExpanded(false);
       if (pollTimer !== null) { clearInterval(pollTimer); }
@@ -528,6 +692,9 @@
       var finalizing = completed === steps.length && state.status !== "completed";
       if (state.status === "completed") { completed = steps.length; }
       else if (completed === steps.length) { completed--; }
+      var completedCount = finalizing ? steps.length : completed;
+      setText("build-step-count", completedCount < 0 ? "Step count unavailable" :
+        completedCount + " of " + steps.length + " steps completed");
       var timeline = document.getElementById("build-timeline");
       while (timeline.firstChild) { timeline.removeChild(timeline.firstChild); }
       for (var step = 0; step < steps.length; step++) {
@@ -567,6 +734,8 @@
       var alert = "";
       if (state.status === "failed" || state.status === "cancelled" || /^\s*(ERROR|WARNING|Last error):/i.test(state.message)) { alert = state.message; }
       if (state.status === "failed" && !alert) { alert = "The runner reported failure. Check Setup activity for details."; }
+      var diskHint = state.status === "failed" && selectedScenario !== "bootstrap" && selectedScenario !== "arc";
+      document.getElementById("build-disk-hint").style.display = diskHint ? "block" : "none";
       if (state.status === "running" && /^\s*Last error:.*credential.*invalid/i.test(state.message)) {
         alert = "Guest sign-in was not accepted. Windows may still be starting, or the lab password may be incorrect. Setup is retrying.";
       }
@@ -737,6 +906,13 @@
           setText("setup-note", "A host build was already active. Reconnected to it instead of launching another build.");
           return;
         }
+        if (selectedScenario === "bootstrap" &&
+            files.FileExists("F:\\VMS\\ISO\\WindowsServer2025Eval.iso") &&
+            files.FileExists("F:\\VMS\\Templates\\WS2025-Base.vhdx")) {
+          updateBootstrapFiles(files);
+          setText("status", "Both Bootstrap files already exist. Nothing was started. File presence alone does not verify their contents.");
+          return;
+        }
         var options = buildOptions(selectedScenario);
         var shell = new ActiveXObject("WScript.Shell");
         var scenario = scenarios[selectedScenario];
@@ -746,6 +922,8 @@
         if (selectedScenario === "arc") { arcArguments(files); }
         var confirmation = selectedScenario === "bootstrap" ?
           "Start Lab bootstrap?\n\nApprove Windows elevation. This downloads the Windows Server 2025 evaluation ISO and prepares the reusable base disk. It requires internet access and free disk space, but no lab password. Existing valid files are reused." :
+          selectedScenario === "client" ?
+          "Start Windows 11 client lab?\n\nApprove Windows elevation and enter the lab password. If needed, this downloads the Windows 11 Enterprise evaluation ISO from Microsoft. Review Microsoft's evaluation terms before continuing. Builds change VMs and may incur Azure costs." :
           "Start " + scenario.title + "?\n\nApprove Windows elevation and enter the lab password in the native credential dialog. Builds change VMs and may incur Azure costs. Running IIS + SQL accepts its license and privacy terms.";
         if (!confirm(confirmation)) {
           setText("status", "Cancelled. No scenario was started."); return;
@@ -785,6 +963,7 @@
     }
     function pollBuild() {
       if (!activeRun) { return; }
+      updateElapsed(new Date().getTime(), false);
       try {
         var files = new ActiveXObject("Scripting.FileSystemObject");
         var path = activeRun.directory + "\\status.json";
@@ -870,6 +1049,8 @@
             }
           }
           var reconnected = activeRun.reconnected;
+          var completedAt = typeof state.updatedAt === "string" ? Date.parse(state.updatedAt.replace(/\.(\d{3})\d+Z$/, ".$1Z")) : NaN;
+          updateElapsed(completedAt, true);
           var shouldExit = exitAfterStop && state.status !== "failed";
           exitAfterStop = false;
           clearInterval(pollTimer);
@@ -917,8 +1098,7 @@
   </script>
 </head>
 <body onload="initialize()" onbeforeunload="return warnBeforeClose(event)">
-  <table id="launcher-shell" class="shell" role="presentation"><tr>
-    <td class="sidebar">
+  <div class="sidebar" aria-hidden="true">
       <div class="brand"><span class="brand-mark">H</span>Lab Studio</div>
       <div class="brand-sub">AZURE HYPER-V LAB</div>
       <div class="nav-label">YOUR LAB JOURNEY</div>
@@ -927,28 +1107,45 @@
         <button id="run-ad" class="nav" disabled onclick="runScenario('ad')"><span class="nav-number">01</span>Active Directory<small id="file-ad" class="file-status">Checking local files...</small></button>
         <button id="run-web" class="nav" disabled onclick="runScenario('web')"><span class="nav-number">02</span>IIS + SQL Express<small id="file-web" class="file-status">Checking local files...</small></button>
         <button id="run-arc" class="nav" disabled onclick="runScenario('arc')"><span class="nav-number">03</span>Azure Arc<small id="file-arc" class="file-status">Checking local files...</small></button>
+        <button id="run-client" class="nav" disabled onclick="runScenario('client')"><span class="nav-number">04</span>Windows 11 clients<small id="file-client" class="file-status">Checking local files...</small></button>
       </div>
       <div class="sidebar-note"><strong>One host. Multiple labs.</strong><p>Use a unique prefix, domain, and DC IP. Guests share the NAT subnet; this is not network isolation.</p></div>
       <div class="sidebar-note"><strong>Credentials stay native.</strong><p>Enter passwords only in the Windows credential dialog, never in this launcher.</p></div>
-    </td>
+  </div>
+  <table id="launcher-shell" class="shell" role="presentation"><tr>
     <td class="workspace">
-      <div class="topbar"><table class="topbar-layout" role="presentation"><tr><td>Workspace / Hyper-V Lab / <strong id="breadcrumb-title">Choose a scenario</strong></td><td class="topbar-actions"><button id="exit-button" class="details-button" onclick="showExitDialog()">Exit</button></td></tr></table></div>
+      <div class="topbar"><table class="topbar-layout" role="presentation"><tr><td><span class="header-mark" aria-hidden="true">H</span><strong>Lab Studio</strong><span class="header-label">HYPER-V LAB / <span id="breadcrumb-title">Choose a scenario</span></span></td><td class="topbar-actions"><span id="header-status" class="header-status">Checking files...</span><button id="exit-button" class="details-button" onclick="showExitDialog()">Exit</button></td></tr></table></div>
       <div class="main">
-        <div id="page-eyebrow" class="eyebrow">Build / Explore / Learn</div>
-        <h1 id="page-title">Build your next Windows lab</h1>
-        <p id="page-subtitle" class="intro">Prepare once, build an environment, then add an application or connect it to Azure.</p>
-        <table class="journey" role="presentation"><tr>
-          <td><button id="step-bootstrap" class="step-button" disabled onclick="runScenario('bootstrap')"><span class="step-disc">0</span><strong>Bootstrap</strong><small>ISO + shared base disk</small></button></td>
-          <td><button id="step-ad" class="step-button" disabled onclick="runScenario('ad')"><span class="step-disc">1</span><strong>Active Directory</strong><small>Domain + members</small></button></td>
-          <td><button id="step-web" class="step-button" disabled onclick="runScenario('web')"><span class="step-disc">2</span><strong>IIS + SQL</strong><small>Internal application</small></button></td>
-          <td><button id="step-arc" class="step-button" disabled onclick="runScenario('arc')"><span class="step-disc">3</span><strong>Azure Arc</strong><small>Hybrid management</small></button></td>
+        <button id="back-home" class="back-home" type="button" onclick="closeSetup()">&larr; &nbsp;All scenarios</button>
+        <div id="page-hero" class="hero">
+          <svg id="hero-background" class="hero-background" viewBox="0 0 1000 150" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="hero-gradient"><stop offset="0" stop-color="#17335f"/><stop offset="0.58" stop-color="#1a4a93"/><stop offset="1" stop-color="#245fc4"/></linearGradient></defs>
+            <rect width="1000" height="150" fill="url(#hero-gradient)" />
+          </svg>
+          <svg id="hero-art" class="hero-art" viewBox="0 0 220 140" aria-hidden="true">
+            <circle cx="112" cy="72" r="60" fill="none" stroke="#7199d4" />
+            <circle cx="112" cy="72" r="45" fill="none" stroke="#92b4e3" />
+            <path d="M70 87h78a20 20 0 0 0 0-40 31 31 0 0 0-58-3 22 22 0 0 0-20 43Z" fill="#477abd" stroke="#dceaff" stroke-width="2" />
+            <rect x="95" y="58" width="36" height="27" rx="5" fill="#6ba8ff" stroke="white" />
+            <path d="M104 72h18m-9-9v18" fill="none" stroke="white" stroke-width="2" />
+          </svg>
+          <div id="page-eyebrow" class="eyebrow">Your learning space</div>
+          <h1 id="page-title">Welcome to your lab.</h1>
+          <p id="page-subtitle" class="intro">Prepare once, build an environment, then add an application or connect it to Azure.</p>
+        </div>
+        <div id="home-notice" class="notice">Azure costs and evaluation terms may apply. Finish host setup, check available memory and use a disposable lab password.</div>
+        <div id="home-choices"><h2 class="dashboard-heading">Choose a lab</h2>
+        <table class="journey" role="presentation"><colgroup><col style="width:50%" /><col style="width:50%" /></colgroup><tr>
+          <td colspan="2"><button id="step-bootstrap" class="step-button" disabled onclick="runScenario('bootstrap')"><span class="tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M8 10h8m-4-4v8"/></svg></span><strong>Bootstrap</strong><small>Prepare the ISO and shared base disk.</small><small id="bootstrap-state">Checking files...</small><small id="tile-status-bootstrap" class="tile-state"></small><span class="tile-action">View setup <span class="tile-arrow">&rarr;</span></span></button></td>
+        </tr><tr>
+          <td><button id="step-ad" class="step-button" disabled onclick="runScenario('ad')"><span class="tile-content"><span class="tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M12 8.5v4M5 15.5v-3h14v3"/></svg></span><strong>Active Directory</strong><small>Users, groups and domain services.</small><small id="tile-status-ad" class="tile-state"></small></span><span class="tile-action">Build lab <span class="tile-arrow">&rarr;</span></span></button></td>
+          <td><button id="step-web" class="step-button" disabled onclick="runScenario('web')"><span class="tile-content"><span class="tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01M8 14l-2 2 2 2m8-4 2 2-2 2m-3-5-2 6"/></svg></span><strong>Web + SQL</strong><small>A web app and its database.</small><span class="tile-prerequisite">Active Directory required</span><small id="tile-status-web" class="tile-state"></small></span><span class="tile-action">Build lab <span class="tile-arrow">&rarr;</span></span></button></td>
+        </tr><tr>
+          <td><button id="step-arc" class="step-button" disabled onclick="runScenario('arc')"><span class="tile-content"><span class="tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H6a4 4 0 0 1-.2-8A6.5 6.5 0 0 1 18 9a4.5 4.5 0 0 1 0 9h-1"/><path d="M12 13v8m-3-3 3 3 3-3"/></svg></span><strong>Azure Arc</strong><small>Connect your servers to Azure.</small><span class="tile-prerequisite">AD for domain-joined VMs</span><small id="tile-status-arc" class="tile-state"></small></span><span class="tile-action">Connect servers <span class="tile-arrow">&rarr;</span></span></button></td>
+          <td><button id="step-client" class="step-button" disabled onclick="runScenario('client')"><span class="tile-content"><span class="tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M8 8h3v3H8zm5 0h3v3h-3zm-5 5h3v2H8zm5 0h3v2h-3z"/></svg></span><strong>Windows 11</strong><small>Add clients to your domain.</small><span class="tile-prerequisite">Active Directory required</span><small id="tile-status-client" class="tile-state"></small></span><span class="tile-action">Add clients <span class="tile-arrow">&rarr;</span></span></button></td>
         </tr></table>
-        <table class="summary" role="presentation"><tr>
-          <td><div class="label">Selected settings</div><strong id="environment-summary">LAB / CORP</strong><small id="domain-summary">corp.lab.internal</small></td>
-          <td><div class="label">Shared network</div><strong>172.16.0.0/24</strong><small>Nat-Switch / no network isolation</small></td>
-          <td><div class="label">Guest platform</div><strong>Windows Server 2025</strong><small>Datacenter / Desktop Experience</small></td>
-        </tr></table>
-        <div class="notice"><strong>Before you begin:</strong> Finish host setup and check available memory. Use a disposable lab password. Azure sign-in may open a separate window.</div>
+        <div id="requirements" class="notice" role="status" style="display:none"></div>
+        <div class="reset-section"><button class="details-button" type="button" disabled>Reset lab</button><strong>Start fresh</strong><p>Reset is not available yet. No VMs or disks will be removed.</p></div></div>
         <div id="status" role="status" aria-live="polite">Initializing the local launcher...</div>
         <div id="build-panel" class="build-panel">
           <table class="columns" role="presentation"><tr>
@@ -957,23 +1154,35 @@
                 <div class="panel-title"><h2 id="build-title">Configure your scenario</h2></div>
                 <div class="panel-body">
                   <p id="setup-note" class="intro"></p>
-                  <div id="guide-bootstrap" class="scenario-guide"><strong>Prepare once, reuse everywhere.</strong><p>Download the evaluation ISO and prepare the read-only base disk. Existing valid files are reused. No guest VMs or lab password are needed. Internet access and free space on F: are required.</p></div>
+                  <table id="summary-panel" class="summary" role="presentation" style="display:none"><tr>
+                    <td><div class="label">Selected settings</div><strong id="environment-summary">LAB / CORP</strong><small id="domain-summary">corp.lab.internal</small></td>
+                    <td><div class="label">Shared network</div><strong>172.16.0.0/24</strong><small>Nat-Switch / no network isolation</small></td>
+                    <td><div class="label">Guest platform</div><strong id="platform-name">Windows Server 2025</strong><small id="platform-details">Datacenter / Desktop Experience</small></td>
+                  </tr></table>
+                  <div id="guide-bootstrap" class="scenario-guide"><strong>Prepare once, reuse everywhere.</strong><p>Download the evaluation ISO and prepare the read-only base disk. Existing valid files are reused. No guest VMs or lab password are needed. Internet access and free space on F: are required.</p><div class="bootstrap-files"><div>ISO: F:\VMS\ISO\WindowsServer2025Eval.iso &mdash; <strong id="iso-state">Checking...</strong></div><div>Base disk: F:\VMS\Templates\WS2025-Base.vhdx &mdash; <strong id="disk-state">Checking...</strong></div><div>File presence only; Bootstrap validates existing files when run.</div></div></div>
                   <div id="guide-ad" class="scenario-guide"><strong>Your environment foundation.</strong><p>Complete Bootstrap and ensure Nat-Switch is ready. Create a DC and one to four members, with ten fictional employees, staff and manager groups for five departments, and Group Policy. Budget up to 4 GB per guest. After success, open a guest in Hyper-V Manager and sign in with your NetBIOS domain's Administrator account.</p></div>
                   <div id="guide-web" class="scenario-guide"><strong>Add an application tier.</strong><p>Start the existing DC and reuse its prefix, domain, DC IP, and password. The matching WEB01 and SQL01 must not exist. Budget up to 8 GB for these two guests. After success, open the app URL from Setup activity on the host. IIS uses HTTP 8080; SQL uses TCP 1433.</p></div>
                   <div id="guide-arc" class="scenario-guide"><strong>Connect existing guests.</strong><p>Register Azure providers as described in the README, start the target guests, and allow internet access. Review the actual subscription and VM list in Setup activity before confirming. No monitoring or new guests are added.</p></div>
+                  <div id="guide-client" class="scenario-guide"><strong>Add Windows 11 desktops.</strong><p>Start the matching AD domain controller and use its settings and password. The Windows 11 Enterprise evaluation ISO is downloaded from Microsoft if missing. Review Microsoft's evaluation terms before starting; the download requires internet access and free disk space. Each client needs 4 GB RAM and a separate disk. If Windows setup waits for input, open the client in Hyper-V Manager.</p></div>
                   <div id="setup-fields">
-                    <div class="field"><label for="vm-prefix">VM name prefix</label><input id="vm-prefix" value="LAB" maxlength="9" oninput="updateEnvironment()" onchange="updateEnvironment()" /></div>
                     <div id="arc-target-fields" style="display:none">
-                      <div class="field"><label for="arc-target-mode">Arc targets</label><select id="arc-target-mode" onchange="updateArcTarget()"><option value="prefix" selected>AD members with this prefix</option><option value="explicit">Explicit VM names</option></select></div>
+                      <div id="arc-prefix-slot"></div>
+                      <div class="field"><label for="arc-target-mode">Arc targets</label><select id="arc-target-mode" onchange="updateArcTarget()"><option value="prefix" selected>All VMs with this prefix</option><option value="explicit">Explicit VM names</option></select></div>
                       <div id="arc-explicit-field" style="display:none"><label for="arc-vm-names">VM names (comma-separated)</label><input id="arc-vm-names" value="" oninput="updateEnvironment()" onchange="updateEnvironment()" /></div>
                     </div>
                     <div id="domain-fields">
-                      <div class="field"><label for="domain-name">DNS domain</label><input id="domain-name" value="corp.lab.internal" maxlength="253" oninput="updateEnvironment()" onchange="updateEnvironment()" /></div>
-                      <div class="field"><label for="netbios-name">NetBIOS domain</label><input id="netbios-name" value="CORP" maxlength="15" oninput="updateEnvironment()" onchange="updateEnvironment()" /></div>
                       <div id="member-field" class="field"><label for="member-count">AD member servers</label><select id="member-count" onchange="updateEnvironment()"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></div>
-                      <div class="field"><label for="dc-ip">DC IP (unique per environment)</label><input id="dc-ip" value="172.16.0.5" maxlength="15" oninput="updateEnvironment()" onchange="updateEnvironment()" /></div>
+                      <div id="client-field" class="field" style="display:none"><label for="client-count">Windows 11 clients</label><select id="client-count"><option selected>1</option><option>2</option></select></div>
+                      <div><button id="toggle-advanced" class="details-button" type="button" aria-expanded="false" aria-controls="advanced-fields" onclick="toggleAdvanced()">Show advanced settings</button></div>
+                      <div id="advanced-fields" style="display:none; margin-top:16px">
+                        <div id="advanced-prefix-slot"><div id="prefix-field" class="field"><label for="vm-prefix">VM name prefix</label><input id="vm-prefix" value="LAB" maxlength="9" oninput="updateEnvironment()" onchange="updateEnvironment()" /></div></div>
+                        <div class="field"><label for="domain-name">DNS domain</label><input id="domain-name" value="corp.lab.internal" maxlength="253" oninput="updateEnvironment()" onchange="updateEnvironment()" /></div>
+                        <div class="field"><label for="netbios-name">NetBIOS domain</label><input id="netbios-name" value="CORP" maxlength="15" oninput="updateEnvironment()" onchange="updateEnvironment()" /></div>
+                        <div class="field"><label for="dc-ip">DC IP (unique per environment)</label><input id="dc-ip" value="172.16.0.5" maxlength="15" oninput="updateEnvironment()" onchange="updateEnvironment()" /></div>
+                      </div>
                     </div>
                   </div>
+                  <p id="bootstrap-present-note" class="resource-info" style="display:none">Both files are present, so Bootstrap will not start again. File presence alone does not verify their contents.</p>
                   <div class="build-actions"><button id="start-build" class="run" onclick="startBuild()">Start build</button><button id="close-setup" class="run secondary" onclick="closeSetup()">Close setup</button></div>
                 </div>
               </div>
@@ -1008,7 +1217,10 @@
                     <div id="build-percent" class="progress-badge progress-badge-neutral" role="status" aria-live="polite"><span id="build-percent-value" class="progress-badge-value">Working...</span> <span id="build-percent-label" class="progress-badge-label">Starting setup</span></div>
                     <div class="progress-track"><div id="build-progress" class="progress-fill"></div></div>
                     <p class="resource-info">Setup progress, not time remaining.</p>
+                    <p id="build-step-count" class="elapsed"></p>
+                    <p id="build-elapsed" class="elapsed" aria-live="off"></p>
                     <p id="build-alert" class="build-alert" role="status" aria-live="polite"></p>
+                    <p id="build-disk-hint" class="resource-info" style="display:none">Check guest disks in F:\VMS\Disks before retrying.</p>
                     <div id="prompt-panel" class="prompt-panel">
                       <strong>Build needs your confirmation</strong><p id="prompt-text" class="prompt-text"></p>
                       <div class="field"><label for="prompt-value">Response (no passwords)</label><input id="prompt-value" maxlength="1024" /></div>
@@ -1023,7 +1235,7 @@
             </td>
           </tr></table>
         </div>
-        <p class="footer">Files: F:\VMS\Scenarios / Network: 172.16.0.0/24 / Environment maps describe configured settings, not live deployment state.</p>
+        <div class="footer"><table class="footer-layout" role="presentation"><tr><td><strong>Made by George Markou</strong><p>Independent project &middot; Not affiliated with Microsoft</p></td><td class="footer-links"><a href="https://www.markou.me/" target="_blank">Website</a><a href="https://github.com/george-markou" target="_blank">GitHub</a><a href="https://www.linkedin.com/in/george-markou-06111617/" target="_blank">LinkedIn</a><a href="https://x.com/George_Markou" target="_blank">X</a><a href="https://www.youtube.com/@cloudtechnologytuesdays3876" target="_blank">YouTube</a></td></tr></table></div>
       </div>
     </td>
   </tr></table>

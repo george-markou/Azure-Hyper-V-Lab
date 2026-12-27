@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('bootstrap', 'ad', 'web', 'arc')][string]$Scenario,
+    [Parameter(Mandatory)][ValidateSet('bootstrap', 'ad', 'web', 'arc', 'client')][string]$Scenario,
     [Parameter(Mandatory)][ValidatePattern('\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z')][string]$RunId
 )
 
@@ -79,9 +79,9 @@ function Set-LabProgressState {
 
     $script:LabStatus.activity = $Event.Activity
     $script:LabStatus.message = $Event.Text
-    $stageActivity = @{ bootstrap = 'Lab bootstrap'; ad = 'Active Directory lab'; web = 'IIS and SQL lab'; arc = 'Azure Arc lab' }[$ScenarioName]
+    $stageActivity = @{ bootstrap = 'Lab bootstrap'; ad = 'Active Directory lab'; web = 'IIS and SQL lab'; arc = 'Azure Arc lab'; client = 'Windows 11 client lab' }[$ScenarioName]
     if ($stageActivity -and $Event.Activity -eq $stageActivity -and $Event.Percent -ge 0) {
-        $stepCount = @{ bootstrap = 3; ad = 6; web = 7; arc = 4 }[$ScenarioName]
+        $stepCount = @{ bootstrap = 3; ad = 6; web = 7; arc = 4; client = 4 }[$ScenarioName]
         $stepIndex = -1
         $stepMessage = $Event.Text
         if ($Event.Text -match ' \((\d+) of (\d+) stages complete\)$') {
@@ -233,8 +233,10 @@ function ConvertFrom-LabScenarioRequest {
             }
             return @{ DomainName = $domainName; NetBiosName = $netBiosName; MemberCount = $memberCount; VmPrefix = $vmPrefix; DcIp = $dcIp }
         }
-        'web' {
-            Assert-LabFields $fields @('domainName', 'netBiosName', 'vmPrefix', 'dcIp') 'web request'
+        { $_ -in 'web', 'client' } {
+            $allowed = @('domainName', 'netBiosName', 'vmPrefix', 'dcIp')
+            if ($ScenarioName -eq 'client') { $allowed += 'clientCount' }
+            Assert-LabFields $fields $allowed "$ScenarioName request"
             $domainName = 'corp.lab.internal'
             $netBiosName = 'CORP'
             if ($fields -contains 'domainName') {
@@ -250,7 +252,19 @@ function ConvertFrom-LabScenarioRequest {
                 }
                 $netBiosName = $request.netBiosName
             }
-            return @{ DomainName = $domainName; NetBiosName = $netBiosName; VmPrefix = $vmPrefix; DcIp = $dcIp }
+            $parameters = @{ DomainName = $domainName; NetBiosName = $netBiosName; VmPrefix = $vmPrefix; DcIp = $dcIp }
+            if ($ScenarioName -eq 'client') {
+                $clientCount = 1
+                if ($fields -contains 'clientCount') {
+                    if (($request.clientCount -isnot [int] -and $request.clientCount -isnot [long]) -or
+                        $request.clientCount -lt 1 -or $request.clientCount -gt 2) {
+                        throw 'clientCount must be an integer from 1 through 2.'
+                    }
+                    $clientCount = [int]$request.clientCount
+                }
+                $parameters.ClientCount = $clientCount
+            }
+            return $parameters
         }
         'arc' {
             Assert-LabFields $fields @('vmPrefix', 'vmNames') 'Arc request'
@@ -655,6 +669,7 @@ function Invoke-LabScenarioRunner {
             ad = 'Deploy-ADScenario.ps1'
             web = 'Deploy-WebSqlScenario.ps1'
             arc = 'Deploy-ArcScenario.ps1'
+            client = 'Deploy-ClientScenario.ps1'
         }
         $scenarioPath = Join-Path $PSScriptRoot $scriptFiles[$ScenarioName]
         if (-not (Test-Path -LiteralPath $scenarioPath -PathType Leaf)) {

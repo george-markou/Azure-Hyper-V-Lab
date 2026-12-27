@@ -1,0 +1,52 @@
+name: Publish launcher release
+
+on:
+  push:
+    tags:
+      - 'launcher-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test launcher installation and removal
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./tests/Test-SelectedVMRemoval.ps1
+          ./tests/Test-ResetInventory.ps1
+          ./tests/Test-LauncherInstallation.ps1
+      - name: Build release archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [xml]$project = Get-Content launcher/LabStudio.csproj
+          $version = $project.Project.PropertyGroup.Version
+          if ($env:GITHUB_REF_NAME -ne "launcher-v$version") {
+              throw "Tag must match launcher project version $version."
+          }
+          dotnet publish launcher/LabStudio.csproj -c Release -r win-x64 --self-contained -o package/app
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed: $LASTEXITCODE" }
+          New-Item -ItemType Directory -Path package/scenarios | Out-Null
+          $files = @('Initialize-Lab.ps1', 'Deploy-ADScenario.ps1', 'Deploy-WebSqlScenario.ps1',
+              'Deploy-ArcScenario.ps1', 'Deploy-ClientScenario.ps1', 'Get-LabResetInventory.ps1',
+              'Remove-LabSelectedVMs.ps1', 'Invoke-LabScenario.ps1')
+          foreach ($file in $files) { Copy-Item "scenarios/$file" package/scenarios/ }
+          Compress-Archive -Path package/* -DestinationPath LabStudio-win-x64.zip
+          (Get-FileHash LabStudio-win-x64.zip -Algorithm SHA256).Hash |
+              Set-Content LabStudio-win-x64.sha256 -Encoding ascii
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME LabStudio-win-x64.zip LabStudio-win-x64.sha256 `
+            --verify-tag --title "Hyper-V Lab Studio $env:GITHUB_REF_NAME" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw "GitHub release creation failed: $LASTEXITCODE" }

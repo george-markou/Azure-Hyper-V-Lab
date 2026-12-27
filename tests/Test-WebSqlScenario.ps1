@@ -120,29 +120,92 @@ $sampleSetup = [scriptblock]::Create($sampleBlock.ScriptBlock.Extent.Text.TrimSt
     $createdUsers = [System.Collections.Generic.List[object]]::new()
     $createdGroups = [System.Collections.Generic.List[object]]::new()
     $memberships = [System.Collections.Generic.List[object]]::new()
+    $ous = @{}
+    $users = @{}
+    $groups = @{}
+    $computers = @{}
+    $policy = @{ Items = [System.Collections.Generic.List[object]]::new(); Links = [System.Collections.Generic.List[object]]::new(); Settings = 0; Moves = 0 }
     $failMembership = $false
     function Get-ADDomain { [pscustomobject]@{ DistinguishedName = $testRoot } }
-    function New-ADOrganizationalUnit { param($Name, $Path) }
+    function Get-ADOrganizationalUnit {
+        param($LDAPFilter, $SearchBase, $SearchScope)
+        if ($SearchScope -ne 'OneLevel' -or $LDAPFilter -notmatch '^\(ou=([^)]+)\)$') { throw 'Unexpected OU lookup.' }
+        $dn = "OU=$($Matches[1]),$SearchBase"
+        if ($ous.ContainsKey($dn)) { $ous[$dn] }
+    }
+    function New-ADOrganizationalUnit {
+        param($Name, $Path)
+        $dn = "OU=$Name,$Path"
+        if ($ous.ContainsKey($dn)) { throw "Duplicate OU: $dn" }
+        $ous[$dn] = [pscustomobject]@{ DistinguishedName = $dn }
+    }
+    function Get-ADGroup {
+        param($Filter, $Properties)
+        if ($Filter -notmatch "^SamAccountName -eq '([^']+)'$") { throw 'Unexpected group lookup.' }
+        if ($groups.ContainsKey($Matches[1])) { $groups[$Matches[1]] }
+    }
     function New-ADGroup {
         param($Name, $SamAccountName, $GroupScope, $GroupCategory, $Description, $Path)
+        if ($groups.ContainsKey($SamAccountName)) { throw "Duplicate group: $SamAccountName" }
         $createdGroups.Add([pscustomobject]$PSBoundParameters)
+        $groups[$SamAccountName] = [pscustomobject]@{
+            DistinguishedName = "CN=$Name,$Path"; GroupScope = $GroupScope; GroupCategory = $GroupCategory
+        }
+    }
+    function Get-ADUser {
+        param($Identity, $Filter)
+        if ($Filter) {
+            if ($Filter -notmatch "^SamAccountName -eq '([^']+)'$") { throw 'Unexpected user lookup.' }
+            if ($users.ContainsKey($Matches[1])) { $users[$Matches[1]] }
+        }
+        elseif ($users.ContainsKey($Identity)) { $users[$Identity] }
+        else { throw "Missing user: $Identity" }
     }
     function New-ADUser {
         param($Name, $GivenName, $Surname, $DisplayName, $SamAccountName, $UserPrincipalName,
             $EmailAddress, $Department, $Title, $Company, $Office, $StreetAddress, $City, $State,
             $PostalCode, $Country, $Description, $Path, [securestring]$AccountPassword, [bool]$Enabled)
+        if ($users.ContainsKey($SamAccountName)) { throw "Duplicate user: $SamAccountName" }
         $createdUsers.Add([pscustomobject]$PSBoundParameters)
+        $users[$SamAccountName] = [pscustomobject]@{ DistinguishedName = "CN=$Name,$Path"; Department = $Department }
+    }
+    function Get-ADGroupMember {
+        param($Identity)
+        foreach ($membership in $memberships) {
+            if ($membership.Identity -eq $Identity) { $users[$membership.Member] }
+        }
     }
     function Add-ADGroupMember {
         param($Identity, [string[]]$Members)
         if ($failMembership) { throw 'Simulated department membership failure' }
         foreach ($member in $Members) { $memberships.Add([pscustomobject]@{ Identity = $Identity; Member = $member }) }
     }
-    function Get-ADComputer { param($Identity) [pscustomobject]@{ Name = $Identity } }
-    function Move-ADObject { param([Parameter(ValueFromPipeline)]$InputObject, $TargetPath) }
-    function New-GPO { param($Name) }
-    function Set-GPRegistryValue { param($Name, $Key, $ValueName, $Type, $Value) }
-    function New-GPLink { param($Name, $Target) }
+    function Get-ADComputer {
+        param($Identity)
+        if (-not $computers.ContainsKey($Identity)) {
+            $computers[$Identity] = [pscustomobject]@{ Name = $Identity; DistinguishedName = "CN=$Identity,CN=Computers,$testRoot" }
+        }
+        $computers[$Identity]
+    }
+    function Move-ADObject {
+        param([Parameter(ValueFromPipeline)]$InputObject, $TargetPath)
+        process { $policy.Moves++; $InputObject.DistinguishedName = "CN=$($InputObject.Name),$TargetPath" }
+    }
+    function Get-GPO { param([switch]$All) $policy.Items.ToArray() }
+    function New-GPO {
+        param($Name)
+        if (@($policy.Items | Where-Object DisplayName -EQ $Name).Count) { throw 'Duplicate GPO created.' }
+        $gpo = [pscustomobject]@{ DisplayName = $Name; Id = [guid]::NewGuid() }
+        $policy.Items.Add($gpo)
+        $gpo
+    }
+    function Set-GPRegistryValue { param($Guid, $Key, $ValueName, $Type, $Value) $policy.Settings++ }
+    function Get-GPInheritance { param($Target) [pscustomobject]@{ GpoLinks = @($policy.Links | Where-Object Target -EQ $Target) } }
+    function New-GPLink {
+        param($Guid, $Target)
+        if (@($policy.Links | Where-Object { $_.GpoId -eq $Guid -and $_.Target -eq $Target }).Count) { throw 'Duplicate GPO link created.' }
+        $policy.Links.Add([pscustomobject]@{ GpoId = $Guid; Target = $Target })
+    }
 
     & $sampleSetup
     if ($createdUsers.Count -ne 10 -or @($createdUsers.SamAccountName | Select-Object -Unique).Count -ne 10) {
@@ -193,11 +256,42 @@ $sampleSetup = [scriptblock]::Create($sampleBlock.ScriptBlock.Extent.Text.TrimSt
         $_.GroupScope -ne 'Global' -or $_.GroupCategory -ne 'Security' -or $_.Path -ne "OU=Groups,OU=Lab,$testRoot"
     }).Count) { throw 'Sample groups must be global security groups in the lab Groups OU.' }
 
+    $users['nikos.papadopoulos'].Department = 'Changed by admin'
+    $computers['DEMO-SRV02'].DistinguishedName = "CN=DEMO-SRV02,CN=Computers,$testRoot"
+    & $sampleSetup
+    if ($createdUsers.Count -ne 10 -or $createdGroups.Count -ne 11 -or $memberships.Count -ne 25 -or
+        $policy.Items.Count -ne 1 -or $policy.Links.Count -ne 1 -or $policy.Settings -ne 2 -or $policy.Moves -ne 3 -or
+        $users['nikos.papadopoulos'].Department -ne 'Changed by admin') {
+        throw 'Reusing a domain must preserve users and memberships, reuse the GPO and link, and move rebuilt members.'
+    }
+    $policy.Links.Clear()
+    & $sampleSetup
+    if ($policy.Items.Count -ne 1 -or $policy.Links.Count -ne 1) { throw 'A missing GPO link was not restored.' }
+    $users['nikos.papadopoulos'].DistinguishedName = "CN=Other,CN=Users,$testRoot"
+    try { & $sampleSetup; throw 'Conflicting user was accepted.' }
+    catch { if ($_.Exception.Message -notlike '*not the expected lab user*') { throw } }
+    $users['nikos.papadopoulos'].DistinguishedName = "CN=Nikos Papadopoulos,OU=Users,OU=Lab,$testRoot"
+    $groups['LAB-IT'].GroupCategory = 'Distribution'
+    try { & $sampleSetup; throw 'Conflicting group was accepted.' }
+    catch { if ($_.Exception.Message -notlike '*not the expected lab security group*') { throw } }
+    $groups['LAB-IT'].GroupCategory = 'Security'
+    $policy.Items.Add([pscustomobject]@{ DisplayName = $policy.Items[0].DisplayName; Id = [guid]::NewGuid() })
+    try { & $sampleSetup; throw 'Duplicate GPO names were accepted.' }
+    catch { if ($_.Exception.Message -notlike 'Multiple GPOs named*') { throw } }
+    $policy.Items.RemoveAt(1)
+    $removedMembership = @($memberships | Where-Object { $_.Identity -eq 'Lab Users' -and $_.Member -eq 'nikos.papadopoulos' })[0]
+    [void]$memberships.Remove($removedMembership)
     $failMembership = $true
     try { & $sampleSetup; throw 'Membership failure was hidden.' }
     catch { if ($_.Exception.Message -ne 'Simulated department membership failure') { throw } }
+    $failMembership = $false
+    & $sampleSetup
+    if ($memberships.Count -ne 25 -or
+        @($memberships | Where-Object { $_.Identity -eq 'Lab Users' -and $_.Member -eq 'nikos.papadopoulos' }).Count -ne 1) {
+        throw 'A missing sample group membership was not restored.'
+    }
 } $sampleSetup
-Write-Host 'PASS: ten fictional Greek employee profiles, department security memberships, custom domain, and explicit failures'
+Write-Host 'PASS: sample directory setup creates and reuses users, groups and GPO; restores links and exposes conflicts'
 $adUnattend = $adAst.Find({
     param($node)
     $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$unattend'
@@ -305,8 +399,10 @@ function Invoke-Command {
 $password = ConvertTo-SecureString 'test-only' -AsPlainText -Force
 $credential = New-Object System.Management.Automation.PSCredential ('Administrator', $password)
 $messages = @(Wait-Guest -Name 'LAB-SQL01' -Credential $credential -Test { $true } -InitialSetup 3>&1)
-if ($messages.Count -ne 1 -or $messages[0].Message -notlike '*Hyper-V Manager*' -or
-    $messages[0].Message -notlike '*password is incorrect*') {
+if ($messages.Count -ne 1 -or $messages[0].Message -notlike '*keep retrying*' -or
+    $messages[0].Message -notlike '*password may be incorrect*' -or
+    $messages[0].Message -notlike '*cannot resolve guest setup prompts yet*' -or
+    $messages[0].Message -like '*Hyper-V Manager*') {
     throw 'Initial guest readiness did not provide the expected one-time guidance.'
 }
 $script:clock = [datetime]'2026-01-01T00:00:00'
@@ -319,7 +415,8 @@ $script:clock = [datetime]'2026-01-01T00:00:00'
 $script:attempts = 0
 $script:failures = 100
 try { Wait-Guest -Name 'LAB-SQL01' -Credential $credential -Test { $true } -Minutes 1 -InitialSetup; throw 'Timed-out guest was accepted.' }
-catch { if ($_.Exception.Message -notlike '*Check the guest console*') { throw } }
+catch { if ($_.Exception.Message -notlike '*cannot resolve guest setup prompts yet*' -or
+    $_.Exception.Message -notlike '*Last result: The credential is invalid*') { throw } }
 Write-Host 'PASS: first-boot guidance, successful connection, and timeout'
 
 $healthCommand = $ast.Find({

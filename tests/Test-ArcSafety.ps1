@@ -200,25 +200,44 @@ $chooseEnd = $source.IndexOf('Write-Host "Servers:')
 $chooseBlock = [scriptblock]::Create($source.Substring($chooseStart, $chooseEnd - $chooseStart))
 & {
     param($chooseBlock)
+    $queries = New-Object 'System.Collections.Generic.List[object]'
     function Get-VM {
-        foreach ($name in 'LAB-SRV01', 'LAB-DEV-SRV01', 'DEMO-SRV01', 'DEMO-SRV99', 'DEMO-DC01', 'DEMO-WEB01') {
+        $queries.Add($true)
+        foreach ($name in 'LAB-SRV01', 'LAB-DEV-SRV01', 'DEMO2-SRV01', 'OTHER-DEMO-SRV01',
+            'DEMO-SRV01', 'DEMO-SRV99', 'DEMO-DC01', 'DEMO-WEB01', 'DEMO-SQL01', 'DEMO-APP01', 'DEMO-DEV-SRV01') {
             [pscustomobject]@{ Name = $name; State = 'Running' }
         }
-        [pscustomobject]@{ Name = 'DEMO-SRV02'; State = 'Off' }
+        if ($stoppedState) { [pscustomobject]@{ Name = 'DEMO-SRV02'; State = $stoppedState } }
     }
     $VmPrefix = 'DEMO'
     $VMName = $null
     . $chooseBlock
-    if (($VMName -join ',') -ne 'DEMO-SRV01,DEMO-SRV99') { throw 'Arc prefix selection included unrelated or stopped guests.' }
-    $VMName = @('LAB-SRV01', 'DEMO-WEB01')
+    if (($VMName -join ',') -ne 'DEMO-APP01,DEMO-DC01,DEMO-DEV-SRV01,DEMO-SQL01,DEMO-SRV01,DEMO-SRV99,DEMO-WEB01') {
+        throw 'Arc prefix selection did not include every matching role/custom name or included unrelated guests.'
+    }
+    foreach ($stoppedState in 'Off', 'Paused') {
+        $VMName = $null
+        try { . $chooseBlock; throw 'A non-running prefix match was silently skipped.' }
+        catch { if ($_.Exception.Message -notlike '*must be running*DEMO-SRV02*') { throw } }
+        if ($VMName -notcontains 'DEMO-SRV02') { throw 'A non-running match was not included in the selected names.' }
+    }
+    $stoppedState = $null
+    $VmPrefix = 'DEMO-DEV'
+    $VMName = $null
     . $chooseBlock
-    if (($VMName -join ',') -ne 'LAB-SRV01,DEMO-WEB01') { throw 'Arc did not preserve explicit VM selection.' }
+    if (($VMName -join ',') -ne 'DEMO-DEV-SRV01') { throw 'A hyphenated prefix selected the wrong names.' }
+    $VMName = @('LAB-SRV01', 'DEMO-WEB01')
+    $beforeExplicit = $queries.Count
+    . $chooseBlock
+    if (($VMName -join ',') -ne 'LAB-SRV01,DEMO-WEB01' -or $queries.Count -ne $beforeExplicit) {
+        throw 'Arc did not preserve explicit VM selection without prefix discovery.'
+    }
     $VmPrefix = 'MISSING'
     $VMName = $null
     try { . $chooseBlock; throw 'Missing prefix silently accepted.' }
-    catch { if ($_.Exception.Message -notlike 'No running MISSING-*') { throw } }
+    catch { if ($_.Exception.Message -notlike 'No VMs named MISSING-*') { throw } }
 } $chooseBlock
-Write-Host 'PASS: Arc prefix and explicit selection isolate environments; prefix removal keeps shared monitoring'
+Write-Host 'PASS: Arc discovers every prefix match, reports non-running guests, preserves explicit selection, and keeps removal safeguards'
 $start = $source.IndexOf('### 3. Connect the guests ###')
 $end = $source.IndexOf('### 4. Monitoring ###')
 $connectBlock = [scriptblock]::Create($source.Substring($start, $end - $start))

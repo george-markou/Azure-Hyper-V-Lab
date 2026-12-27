@@ -29,55 +29,34 @@ function Remove-Item { param($LiteralPath, [switch]$Force) $script:removed += $L
 $script:downloadLength = 100
 $script:removed = @()
 $script:moved = $false
-if ((Install-LabFile 'LabLauncher.hta') -ne $true -or -not $script:moved) { throw 'Successful download was not installed.' }
+if ((Install-LabFile 'Set-LabWallpaper.ps1') -ne $true -or -not $script:moved) { throw 'Successful download was not installed.' }
 $script:downloadFails = $true
 $script:moved = $false
-$messages = @(Install-LabFile 'LabLauncher.hta' 3>&1)
+$messages = @(Install-LabFile 'Set-LabWallpaper.ps1' 3>&1)
 if ($messages[-1] -ne $false -or $script:moved -or $messages[0].Message -notlike '*Simulated download failure*') {
     throw 'Failed download was not surfaced.'
 }
 $script:downloadFails = $false
 $script:downloadLength = 0
-$messages = @(Install-LabFile 'LabLauncher.hta' 3>&1)
+$messages = @(Install-LabFile 'Set-LabWallpaper.ps1' 3>&1)
 if ($messages[-1] -ne $false -or $messages[0].Message -notlike '*empty*') { throw 'Empty download was accepted.' }
 Write-Host 'PASS: lab downloads reject errors and empty files'
 
 $setup = $ast.Find({
     param($node)
-    $node -is [System.Management.Automation.Language.IfStatementAst] -and
-        $node.Extent.Text.StartsWith("if (Install-LabFile -FileName 'LabLauncher.hta')")
+    $node -is [System.Management.Automation.Language.CommandAst] -and
+        $node.GetCommandName() -eq 'Install-LabLauncher'
 }, $true)
 if (-not $setup) { throw 'Missing launcher setup.' }
-$setupBlock = [scriptblock]::Create($setup.Extent.Text)
-$script:saved = $false
 $script:config = $null
 $script:removed = @()
 $UseManagedIdentity = $true
-$shell = [pscustomobject]@{}
-$shell | Add-Member ScriptMethod CreateShortcut {
-    param($path)
-    $shortcut = [pscustomobject]@{ TargetPath = ''; Arguments = ''; WorkingDirectory = ''; IconLocation = '' }
-    $shortcut | Add-Member ScriptMethod Save {
-        if ($script:saveFails) { throw 'Simulated shortcut failure' }
-        $script:saved = $true
-    }
-    $script:shortcut = $shortcut
-    $shortcut
-}
 function Install-LabFile {
     param($FileName)
     $script:installedFiles += $FileName
     $script:launcherInstalled -and $FileName -ne $script:failedFile
 }
-$scenarioInstall = $ast.Find({
-    param($node)
-    $node -is [System.Management.Automation.Language.ForEachStatementAst] -and $node.Extent.Text -like "*'Initialize-Lab.ps1'*"
-}, $true)
-if (-not $scenarioInstall) { throw 'Bootstrap script is not installed with the lab scenarios.' }
-$script:installedFiles = @()
-& ([scriptblock]::Create($scenarioInstall.Extent.Text))
-if ('Initialize-Lab.ps1' -notin $script:installedFiles) { throw 'Host setup did not install Bootstrap.' }
-Write-Host 'PASS: host setup defers ISO download and installs Bootstrap'
+Write-Host 'PASS: host setup defers ISO download'
 function Set-Content {
     param($LiteralPath, $Encoding, [Parameter(ValueFromPipeline)]$Value)
     process {
@@ -114,39 +93,6 @@ catch {
 if (-not $writeFailed) { throw 'Configuration write failure was concealed.' }
 $script:configFails = $false
 Write-Host 'PASS: automatic identity configuration handles both modes and surfaces write failures'
-$script:launcherInstalled = $false
-$script:installedFiles = @()
-& $setupBlock
-if ($script:saved -or $script:removed.Count -or -not $script:config) {
-    throw 'Failed launcher download changed shortcuts or lost the automatic configuration.'
-}
-$script:launcherInstalled = $true
-$script:saveFails = $true
-$messages = @(& $setupBlock 3>&1)
-if ($script:removed.Count -or $messages[0].Message -notlike '*Simulated shortcut failure*') {
-    throw 'Old shortcuts were removed after launcher shortcut creation failed.'
-}
-$script:saveFails = $false
-$script:failedFile = 'Invoke-LabScenario.ps1'
-$messages = @(& $setupBlock 3>&1)
-if ($script:saved -or $script:removed.Count -or $messages[0].Message -notlike '*runner could not be installed*') {
-    throw 'Missing runner was not surfaced or old shortcuts were removed.'
-}
-$script:failedFile = 'LabBanner.png'
-$messages = @(& $setupBlock 3>&1)
-if ($script:saved -or $script:removed.Count -or $messages[0].Message -notlike '*banner could not be installed*') {
-    throw 'Missing banner was not surfaced or old shortcuts were removed.'
-}
-$script:failedFile = ''
-& $setupBlock
-if (-not $script:saved -or $script:removed.Count -ne 3 -or
-    -not ($script:config | ConvertFrom-Json).useManagedIdentity -or
-    $script:shortcut.Arguments -ne '"F:\VMS\Scenarios\LabLauncher.hta"' -or
-    $script:shortcut.IconLocation -ne 'F:\VMS\Scenarios\LabLauncher.ico,0' -or
-    'LabBanner.png' -notin $script:installedFiles -or 'Invoke-LabScenario.ps1' -notin $script:installedFiles) {
-    throw 'Launcher installation or migration was incorrect.'
-}
-Write-Host 'PASS: launcher migration preserves old shortcuts on failure'
 
 $iconSetup = $ast.Find({
     param($node)
