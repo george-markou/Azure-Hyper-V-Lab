@@ -23,11 +23,6 @@ Configuration InstallWindowsFeatures {
             Ensure = "Present"
             IncludeAllSubFeature = $true
         }
-        WindowsFeature Containers {
-            Name   = "Containers"
-            Ensure = "Present"
-		    IncludeAllSubFeature = $true
-        }
         WindowsFeature DHCP {
             Name   = "DHCP"
             Ensure = "Present"

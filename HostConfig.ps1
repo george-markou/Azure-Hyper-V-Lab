@@ -2,6 +2,10 @@ param([switch]$UseManagedIdentity)
 
 $ErrorActionPreference = 'Stop'
 
+Write-Host 'Disabling automatic Server Manager startup at logon'
+& reg.exe add 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Server\ServerManager' /v DoNotOpenAtLogon /t REG_DWORD /d 1 /f
+if ($LASTEXITCODE -ne 0) { throw "Could not configure Server Manager startup policy (reg.exe exit code $LASTEXITCODE)." }
+
 Write-Host 'Installing package managers'
 [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072
 $chocoPath = Join-Path $env:ProgramData 'chocolatey\bin\choco.exe'
@@ -87,7 +91,7 @@ foreach ($path in @('F:\VMS', 'F:\VMS\ISO', 'F:\VMS\Disks', 'F:\VMS\Templates', 
 Set-VMHost -VirtualMachinePath 'F:\VMS' -VirtualHardDiskPath 'F:\VMS\Disks' -EnableEnhancedSessionMode $true
 
 Write-Host 'Installing software'
-foreach ($package in @('az.powershell', 'azcopy10', 'azure-cli', 'powershell-core')) {
+foreach ($package in @('az.powershell', 'azure-cli', 'powershell-core')) {
     Write-Host "Installing $package"
     & $chocoPath install $package -y --no-progress
     if ($LASTEXITCODE -ne 0) {

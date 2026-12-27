@@ -137,3 +137,36 @@ if ($script:removed.Count -ne 1 -or $script:removed[0] -ne $mslabShortcut) {
     throw 'MSLab cleanup removed the wrong desktop shortcut.'
 }
 Write-Host 'PASS: host setup removes the old MSLab desktop shortcut'
+
+$statements = $ast.EndBlock.Statements
+$policyIndex = -1
+for ($i = 0; $i -lt $statements.Count; $i++) {
+    if ($statements[$i].Extent.Text.StartsWith('& reg.exe add')) {
+        $policyIndex = $i
+        break
+    }
+}
+if ($policyIndex -lt 0 -or $policyIndex + 1 -ge $statements.Count) { throw 'Missing Server Manager policy setup.' }
+$policyBlock = [scriptblock]::Create(($statements[$policyIndex..($policyIndex + 1)].Extent.Text -join "`n"))
+function reg.exe {
+    $script:regCalls += ,@($args)
+    $global:LASTEXITCODE = $script:registryExitCode
+}
+$script:regCalls = @()
+$script:registryExitCode = 0
+$expectedPolicy = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Server\ServerManager'
+foreach ($attempt in 1..2) {
+    & $policyBlock
+    if (($script:regCalls[-1] -join ',') -ne "add,$expectedPolicy,/v,DoNotOpenAtLogon,/t,REG_DWORD,/d,1,/f") {
+        throw 'Server Manager startup policy was not configured correctly.'
+    }
+}
+$script:registryExitCode = 5
+$policyFailed = $false
+try { & $policyBlock }
+catch {
+    if ($_.Exception.Message -notlike '*reg.exe exit code 5*') { throw }
+    $policyFailed = $true
+}
+if (-not $policyFailed) { throw 'Server Manager policy write failure was concealed.' }
+Write-Host 'PASS: Server Manager startup policy is repeatable and reports failures'

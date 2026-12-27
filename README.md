@@ -7,11 +7,11 @@ Build a Windows Server 2025 Hyper-V learning lab in Azure.
 ## What is deployed
 
 - A Windows Server 2025 VM with nested virtualization, Trusted Launch, and Premium SSDs, including a 512 GiB data disk.
-- Hyper-V, DHCP, and NAT networking. Host setup installs Chocolatey, the NuGet package provider, Az PowerShell, AzCopy, Azure CLI, and PowerShell 7.
+- Hyper-V, DHCP, and NAT networking. Host setup installs Chocolatey, the NuGet package provider, Az PowerShell, Azure CLI, and PowerShell 7.
 - A desktop launcher. Bootstrap downloads the guest ISO and prepares its base disk when you start it.
 - By default, a managed identity with resource-group permissions for Azure Arc.
 
-Host setup does not install Windows Admin Center, Azure Storage Explorer, or 7-Zip. It does not uninstall them if they are already present.
+Host setup does not install the Windows Containers feature, AzCopy, Windows Admin Center, Azure Storage Explorer, or 7-Zip. It does not uninstall them if they are already present.
 
 ## Architecture
 
@@ -63,6 +63,8 @@ Replace the example RDP address with your IP. Azure CLI prompts securely for `Ad
 1. In **Extensions + applications**, wait for both VM extensions to finish.
 2. Connect to the VM's public IP using **Remote Desktop** and your deployment credentials.
 3. Double-click **Hyper-V Lab Studio** on its desktop.
+
+Host setup disables Server Manager's automatic launch at logon for all users; it can still be opened manually. This applies to newly configured hosts, not existing deployments, and a domain policy can override it.
 
 New host installations register a per-user default wallpaper for the next desktop sign-in. It replaces a blank or Windows-supplied wallpaper only; existing custom or policy-managed backgrounds are left alone and users can change it later. Remote Desktop settings may suppress wallpaper. Wallpaper setup errors are logged to `%LOCALAPPDATA%\AzureHyperVLab\wallpaper.log`.
 
