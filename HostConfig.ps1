@@ -290,8 +290,8 @@ Write-Host 'Writing the lab launcher identity configuration'
 Write-Host 'Installing the C# launcher and lab scenarios'
 Install-LabLauncher -ScenarioDirectory 'F:\VMS\Scenarios' `
     -InstallDirectory (Join-Path $env:ProgramFiles 'Azure Hyper-V Lab\Launcher') `
-    -ReleaseUrl 'https://github.com/george-markou/Azure-Hyper-V-Lab/releases/download/launcher-v0.1.0' `
-    -Version 'launcher-v0.1.0' -Shell $shell `
+    -ReleaseUrl 'https://github.com/george-markou/Azure-Hyper-V-Lab/releases/download/launcher-v0.1.1' `
+    -Version 'launcher-v0.1.1' -Shell $shell `
     -DesktopShortcut 'C:\Users\Public\Desktop\Hyper-V Lab Studio.lnk' `
     -StartMenuShortcut (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Hyper-V Lab Studio.lnk')
 

@@ -76,9 +76,9 @@ The following screenshots are **simulated HTML previews**, not captures of the W
 
 ### C# WPF launcher
 
-Host setup downloads the self-contained C# launcher and matching PowerShell scripts from the pinned `launcher-v0.1.0` GitHub Release, verifies the archive against the release checksum, and installs them locally. It creates desktop and Start menu shortcuts. The checksum detects download corruption; it is not an independent authenticity guarantee. The former [HTA launcher](./archive/LabLauncher.hta) is archived and no longer installed.
+Host setup downloads the self-contained C# launcher and matching PowerShell scripts from the pinned `launcher-v0.1.1` GitHub Release, verifies the archive against the release checksum, and installs them locally. It creates desktop and Start menu shortcuts. The checksum detects download corruption; it is not an independent authenticity guarantee. The former [HTA launcher](./archive/LabLauncher.hta) is archived and no longer installed.
 
-**Release prerequisite:** `launcher-v0.1.0` must be published before deploying this host setup; otherwise installation fails. The [release workflow](./.github/workflows/launcher-release.yml) builds and publishes the archive when its matching tag is pushed. Publish the release from the same commit as the host scripts, and update the pinned version and project version together for subsequent releases.
+**Release prerequisite:** `launcher-v0.1.1` must be published before deploying this host setup; otherwise installation fails. The [release workflow](./.github/workflows/launcher-release.yml) builds and publishes the archive when its matching tag is pushed. Publish the release from the same commit as the host scripts, and update the pinned version and project version together for subsequent releases.
 
 The [WPF launcher](./launcher) has not yet been validated end-to-end on a Windows Hyper-V host. To build it on Windows with the .NET 10 SDK:
 

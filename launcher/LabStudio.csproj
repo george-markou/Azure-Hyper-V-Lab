@@ -8,11 +8,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>LabStudio</AssemblyName>
     <ApplicationIcon>LabStudio.ico</ApplicationIcon>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Product>Hyper-V Lab Studio</Product>
     <Authors>George Markou</Authors>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="LabStudio.ico" />
+    <Resource Include="LabStudio.png" />
   </ItemGroup>
 </Project>

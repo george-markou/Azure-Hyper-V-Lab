@@ -16,7 +16,7 @@
             <Grid Margin="0,0,0,20">
                 <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Image Source="/LabStudio.ico" Width="38" Height="38" Margin="0,0,10,0" />
+                    <Image Source="/LabStudio.png" Width="38" Height="38" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality" />
                     <TextBlock Text="Hyper-V Lab Studio" FontWeight="Bold" FontSize="16" VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock x:Name="HeaderStatus" Grid.Column="1" Margin="0,0,14,0" VerticalAlignment="Center" Foreground="{StaticResource Muted}" />

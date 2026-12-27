@@ -23,6 +23,7 @@ jobs:
           ./tests/Test-SelectedVMRemoval.ps1
           ./tests/Test-ResetInventory.ps1
           ./tests/Test-LauncherInstallation.ps1
+          ./tests/Test-LauncherLogo.ps1
       - name: Build release archive
         shell: pwsh
         run: |
