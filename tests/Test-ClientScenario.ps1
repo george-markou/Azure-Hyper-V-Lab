@@ -11,6 +11,7 @@ $scenario = [scriptblock]::Create($source)
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ("lab-client-test-" + [guid]::NewGuid().ToString('N'))
 $iso = Join-Path $root 'client.iso'
 $disks = Join-Path $root 'disks'
+$base = Join-Path $root 'W11-Base.vhdx'
 $password = ConvertTo-SecureString 'lab-test-password' -AsPlainText -Force
 
 function Get-DiskImage { param($ImagePath) [pscustomobject]@{ Attached = $false } }
@@ -31,9 +32,15 @@ function Get-WindowsImage {
     if ($script:imagePresent) { return [pscustomobject]@{ ImageName = 'Windows 11 Enterprise Evaluation'; ImageIndex = 1 } }
     return [pscustomobject]@{ ImageName = 'Windows 11 Pro'; ImageIndex = 1 }
 }
-function New-VHD { param($Path, $SizeBytes, [switch]$Dynamic) }
+function New-VHD {
+    param($Path, $SizeBytes, [switch]$Dynamic, $ParentPath, [switch]$Differencing)
+    if ($Differencing) { $script:childParent = $ParentPath }
+    else { Set-Content -LiteralPath $Path -Value 'vhd' }
+}
+function Get-VHD { param($Path) [pscustomobject]@{ Attached = $false } }
 function Mount-VHD { param($Path, [switch]$Passthru) [pscustomobject]@{ Path = $Path } }
 function Get-Disk { throw 'Synthetic disk lookup failure' }
+function Get-Partition {}
 function Dismount-VHD { param($Path) $script:vhdUnmounted = $true }
 function New-VM {
     param($Name, $Generation, $MemoryStartupBytes, $VHDPath, $SwitchName)
@@ -67,7 +74,7 @@ function Complete-BitsTransfer {
 function Remove-BitsTransfer { param($BitsJob) $script:bitsRemoved++ }
 
 function Assert-Failure ([string]$Expected) {
-    try { & $scenario -Password $password -IsoPath $iso -DiskPath $disks; throw 'Scenario unexpectedly succeeded.' }
+    try { & $scenario -Password $password -IsoPath $iso -BaseVhd $base -DiskPath $disks; throw 'Scenario unexpectedly succeeded.' }
     catch { if ($_.Exception.Message -notlike "*$Expected*") { throw } }
 }
 
@@ -103,7 +110,22 @@ try {
     Assert-Failure 'Synthetic disk lookup failure'
     if (-not $script:vhdUnmounted -or -not $script:isoUnmounted) { throw 'Mounted VHD or ISO was left attached after a disk lookup failure.' }
     if ($script:bitsStarted) { throw 'An existing ISO was unexpectedly downloaded again.' }
+    if (Test-Path -LiteralPath $base) { throw 'A failed build was published as a base disk.' }
     Write-Host 'PASS: client preflight rejects collisions and unsuitable images, and unmounts after failure'
+    Set-Content -LiteralPath $base -Value 'base'
+    Set-ItemProperty -LiteralPath $base -Name IsReadOnly -Value $true
+    Remove-Item -LiteralPath $iso
+    $script:isoMounted = $false
+    $script:childParent = $null
+    # Fails when opening the client disk, which is after the base disk decision.
+    Assert-Failure 'Synthetic disk lookup failure'
+    if ($script:isoMounted -or $script:bitsStarted -or $script:childParent -ne $base) {
+        throw 'An existing base disk was not reused, or the ISO was still used.'
+    }
+    Set-ItemProperty -LiteralPath $base -Name IsReadOnly -Value $false
+    Assert-Failure 'must be a non-empty, read-only file'
+    Remove-Item -LiteralPath $base
+    Write-Host 'PASS: an existing base disk is reused without the ISO'
     $downloadFunction = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-ClientIso'
@@ -167,6 +189,27 @@ try {
         throw 'Client setup does not create a local account or sign in as Administrator.'
     }
     Write-Host 'PASS: client answer file skips OOBE prompts and defines the sign-in accounts'
+    $build = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'New-ClientBaseVhd'
+    }, $true)
+    . ([scriptblock]::Create($build.Extent.Text))
+    function Get-Disk { [pscustomobject]@{} }
+    function Initialize-Disk {}
+    function New-Partition { [pscustomobject]@{ DriveLetter = 'X' } }
+    function Format-Volume {}
+    function Expand-WindowsImage {}
+    function bcdboot.exe { $global:LASTEXITCODE = 0 }
+    function Set-Partition {}
+    $IsoPath = Join-Path $root 'client.iso'
+    Set-Content -LiteralPath $IsoPath -Value 'test'
+    $BaseVhd = $base
+    New-ClientBaseVhd
+    if (-not (Get-Item -LiteralPath $base).IsReadOnly -or (Test-Path -LiteralPath (Join-Path $root 'W11-Base.building.vhdx'))) {
+        throw 'The finished base disk was not published read-only.'
+    }
+    Set-ItemProperty -LiteralPath $base -Name IsReadOnly -Value $false
+    Write-Host 'PASS: a completed build is published as a read-only base disk'
 }
 finally {
     if (Get-PSDrive -Name X -ErrorAction SilentlyContinue) { Remove-PSDrive -Name X }

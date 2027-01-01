@@ -2,8 +2,9 @@
 .SYNOPSIS
     Creates one or two Windows 11 clients in an existing AD lab.
 .DESCRIPTION
-    Downloads the Windows 11 Enterprise evaluation ISO if it is missing. Each
-    VM receives its own disk, Secure Boot and a virtual TPM. Use disposable lab
+    Builds a reusable read-only base disk once, downloading the Windows 11
+    Enterprise evaluation ISO only if it is needed and missing. Each VM receives
+    its own differencing disk, Secure Boot and a virtual TPM. Use disposable lab
     credentials; setup temporarily stores the password on each guest disk.
 #>
 #Requires -RunAsAdministrator
@@ -18,6 +19,7 @@ param(
     [string]$DcIp = '172.16.0.5',
     [string]$SwitchName = 'Nat-Switch',
     [string]$IsoPath = 'F:\VMS\ISO\Windows11EnterpriseEval.iso',
+    [ValidatePattern('\.vhdx$')][string]$BaseVhd = 'F:\VMS\Templates\W11-Base.vhdx',
     [string]$DiskPath = 'F:\VMS\Disks'
 )
 
@@ -80,6 +82,56 @@ function Get-ClientIso {
     }
 }
 
+function New-ClientBaseVhd {
+    $building = $BaseVhd -replace '\.vhdx$', '.building.vhdx'
+    if (Test-Path -LiteralPath $building) {
+        if ((Get-VHD -Path $building).Attached) { throw "The incomplete base disk at $building is mounted. Inspect it before retrying." }
+        Remove-Item -LiteralPath $building -Force
+    }
+    Get-ClientIso
+    if ((Get-DiskImage -ImagePath $IsoPath).Attached) { throw "The ISO is already mounted. Unmount it before continuing: $IsoPath" }
+    $iso = Mount-DiskImage -ImagePath $IsoPath -PassThru
+    try {
+        $volume = $iso | Get-Volume
+        if (-not $volume.DriveLetter) { throw 'The Windows 11 ISO has no accessible drive letter.' }
+        $sources = "$($volume.DriveLetter):\sources"
+        $imageFile = Join-Path $sources 'install.wim'
+        if (-not (Test-Path -LiteralPath $imageFile)) { $imageFile = Join-Path $sources 'install.esd' }
+        if (-not (Test-Path -LiteralPath $imageFile)) { throw 'The ISO has no sources\install.wim or install.esd.' }
+        $images = @(Get-WindowsImage -ImagePath $imageFile | Where-Object { $_.ImageName -match '^Windows 11 Enterprise( Evaluation)?$' })
+        if ($images.Count -ne 1) { throw 'The ISO must contain exactly one Windows 11 Enterprise image. Check the ISO edition.' }
+        $imageIndex = $images[0].ImageIndex
+        $imageDetails = Get-WindowsImage -ImagePath $imageFile -Index $imageIndex
+        if ([string]$imageDetails.Architecture -notin @('9', 'amd64', 'x64')) {
+            throw "The selected Windows image is not x64 (architecture: $($imageDetails.Architecture)). Download the x64 ISO."
+        }
+
+        Write-Host 'Building the reusable Windows 11 base disk. Applying Windows can take several minutes.'
+        New-Item -ItemType Directory -Path (Split-Path -Parent $BaseVhd) -Force | Out-Null
+        New-VHD -Path $building -SizeBytes 80GB -Dynamic | Out-Null
+        $mounted = $false
+        try {
+            $mountedVhd = Mount-VHD -Path $building -Passthru
+            $mounted = $true
+            $disk = $mountedVhd | Get-Disk
+            $disk | Initialize-Disk -PartitionStyle GPT
+            $efi = $disk | New-Partition -Size 260MB -AssignDriveLetter
+            $efi | Format-Volume -FileSystem FAT32 -Confirm:$false | Out-Null
+            $os = $disk | New-Partition -UseMaximumSize -AssignDriveLetter
+            $os | Format-Volume -FileSystem NTFS -Confirm:$false | Out-Null
+            Expand-WindowsImage -ImagePath $imageFile -Index $imageIndex -ApplyPath "$($os.DriveLetter):\" | Out-Null
+            & bcdboot.exe "$($os.DriveLetter):\Windows" /s "$($efi.DriveLetter):" /f UEFI | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "bcdboot failed with exit code $LASTEXITCODE." }
+            $efi | Set-Partition -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
+        }
+        finally { if ($mounted) { Dismount-VHD -Path $building } }
+    }
+    finally { Dismount-DiskImage -ImagePath $IsoPath | Out-Null }
+    # Published only once complete, so an interrupted build is never reused.
+    Set-ItemProperty -LiteralPath $building -Name IsReadOnly -Value $true
+    Move-Item -LiteralPath $building -Destination $BaseVhd
+}
+
 function Wait-Client ([string]$Name, [pscredential]$Credential, [scriptblock]$Test, [object[]]$Arguments = @(), [switch]$InitialSetup) {
     $started = Get-Date
     $nextUpdate = $started
@@ -121,47 +173,33 @@ foreach ($name in $clients) {
     if (Test-Path -LiteralPath (Join-Path $DiskPath "$name.vhdx")) { throw "Disk for $name already exists; it will not be changed." }
 }
 
-Get-ClientIso
-if ((Get-DiskImage -ImagePath $IsoPath).Attached) { throw "The ISO is already mounted. Unmount it before continuing: $IsoPath" }
-$iso = Mount-DiskImage -ImagePath $IsoPath -PassThru
-try {
-    $volume = $iso | Get-Volume
-    if (-not $volume.DriveLetter) { throw 'The Windows 11 ISO has no accessible drive letter.' }
-    $sources = "$($volume.DriveLetter):\sources"
-    $imageFile = Join-Path $sources 'install.wim'
-    if (-not (Test-Path -LiteralPath $imageFile)) { $imageFile = Join-Path $sources 'install.esd' }
-    if (-not (Test-Path -LiteralPath $imageFile)) { throw 'The ISO has no sources\install.wim or install.esd.' }
-    $images = @(Get-WindowsImage -ImagePath $imageFile | Where-Object { $_.ImageName -match '^Windows 11 Enterprise( Evaluation)?$' })
-    if ($images.Count -ne 1) { throw 'The ISO must contain exactly one Windows 11 Enterprise image. Check the ISO edition.' }
-    $imageIndex = $images[0].ImageIndex
-    $imageDetails = Get-WindowsImage -ImagePath $imageFile -Index $imageIndex
-    if ([string]$imageDetails.Architecture -notin @('9', 'amd64', 'x64')) {
-        throw "The selected Windows image is not x64 (architecture: $($imageDetails.Architecture)). Download the x64 ISO."
+if (Test-Path -LiteralPath $BaseVhd) {
+    $baseFile = Get-Item -LiteralPath $BaseVhd
+    if ($baseFile.PSIsContainer -or $baseFile.Length -eq 0 -or -not $baseFile.IsReadOnly) {
+        throw "The base disk at $BaseVhd must be a non-empty, read-only file. Inspect it before retrying."
     }
+    Write-Host "Reusing the Windows 11 base disk at $BaseVhd."
+}
+else { New-ClientBaseVhd }
 
-    Show-LabProgress 1 'Creating Windows 11 client disks'
-    New-Item -ItemType Directory -Path $DiskPath -Force | Out-Null
-    foreach ($name in $clients) {
-        $vhd = Join-Path $DiskPath "$name.vhdx"
-        Write-Host "Preparing $name. Applying Windows can take several minutes."
-        New-VHD -Path $vhd -SizeBytes 80GB -Dynamic | Out-Null
-        $mounted = $false
-        try {
-            $mountedVhd = Mount-VHD -Path $vhd -Passthru
-            $mounted = $true
-            $disk = $mountedVhd | Get-Disk
-            $disk | Initialize-Disk -PartitionStyle GPT
-            $efi = $disk | New-Partition -Size 260MB -AssignDriveLetter
-            $efi | Format-Volume -FileSystem FAT32 -Confirm:$false | Out-Null
-            $os = $disk | New-Partition -UseMaximumSize -AssignDriveLetter
-            $os | Format-Volume -FileSystem NTFS -Confirm:$false | Out-Null
-            Expand-WindowsImage -ImagePath $imageFile -Index $imageIndex -ApplyPath "$($os.DriveLetter):\" | Out-Null
-            & bcdboot.exe "$($os.DriveLetter):\Windows" /s "$($efi.DriveLetter):" /f UEFI | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "bcdboot failed for $name with exit code $LASTEXITCODE." }
-            $efi | Set-Partition -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
-            $plain = [System.Security.SecurityElement]::Escape($localCred.GetNetworkCredential().Password)
-            $component = 'processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"'
-            $unattend = @"
+Show-LabProgress 1 'Creating Windows 11 client disks'
+New-Item -ItemType Directory -Path $DiskPath -Force | Out-Null
+foreach ($name in $clients) {
+    $vhd = Join-Path $DiskPath "$name.vhdx"
+    Write-Host "Preparing $name."
+    New-VHD -Path $vhd -ParentPath $BaseVhd -Differencing | Out-Null
+    $mounted = $false
+    try {
+        $mountedVhd = Mount-VHD -Path $vhd -Passthru
+        $mounted = $true
+        $os = $mountedVhd | Get-Disk | Get-Partition | Sort-Object Size -Descending | Select-Object -First 1
+        if (-not $os.DriveLetter -or $os.DriveLetter -eq [char]0) {
+            $os | Add-PartitionAccessPath -AssignDriveLetter
+            $os = Get-Partition -DiskNumber $os.DiskNumber -PartitionNumber $os.PartitionNumber
+        }
+        $plain = [System.Security.SecurityElement]::Escape($localCred.GetNetworkCredential().Password)
+        $component = 'processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"'
+        $unattend = @"
 <?xml version="1.0" encoding="utf-8"?>
 <unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
   <settings pass="specialize"><component name="Microsoft-Windows-Shell-Setup" $component><ComputerName>$name</ComputerName></component></settings>
@@ -192,10 +230,10 @@ try {
   </settings>
 </unattend>
 "@
-            $windows = "$($os.DriveLetter):\Windows"
-            New-Item -ItemType Directory -Path "$windows\Panther", "$windows\Setup\Scripts" -Force | Out-Null
-            Set-Content -LiteralPath "$windows\Panther\unattend.xml" -Value $unattend -Encoding UTF8
-            $cleanup = @'
+        $windows = "$($os.DriveLetter):\Windows"
+        New-Item -ItemType Directory -Path "$windows\Panther", "$windows\Setup\Scripts" -Force | Out-Null
+        Set-Content -LiteralPath "$windows\Panther\unattend.xml" -Value $unattend -Encoding UTF8
+        $cleanup = @'
 @echo off
 net user Administrator /active:yes >nul || goto failed
 set "key=HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
@@ -212,12 +250,10 @@ exit /b 0
 echo failed > C:\Windows\Temp\HyperVLabFirstLogon.failed
 exit /b 1
 '@
-            Set-Content -LiteralPath "$windows\Setup\Scripts\HyperVLabFirstLogon.cmd" -Value $cleanup -Encoding ASCII
-        }
-        finally { if ($mounted) { Dismount-VHD -Path $vhd } }
+        Set-Content -LiteralPath "$windows\Setup\Scripts\HyperVLabFirstLogon.cmd" -Value $cleanup -Encoding ASCII
     }
+    finally { if ($mounted) { Dismount-VHD -Path $vhd } }
 }
-finally { Dismount-DiskImage -ImagePath $IsoPath | Out-Null }
 
 Show-LabProgress 2 'Starting clients with Secure Boot and virtual TPM'
 foreach ($name in $clients) {

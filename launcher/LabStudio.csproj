@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>LabStudio</AssemblyName>
     <ApplicationIcon>LabStudio.ico</ApplicationIcon>
-    <Version>0.1.4</Version>
+    <Version>0.1.5</Version>
     <Product>Hyper-V Lab Studio</Product>
     <Authors>George Markou</Authors>
   </PropertyGroup>
