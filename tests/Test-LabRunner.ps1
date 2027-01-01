@@ -697,6 +697,18 @@ exit 0
     }
     Remove-Item -LiteralPath $nonzeroExitRun.Directory -Recurse -Force
 
+    $handledScript = @'
+Get-Item -LiteralPath (Join-Path $PSScriptRoot 'missing') -ErrorAction SilentlyContinue
+try { Get-Item -LiteralPath (Join-Path $PSScriptRoot 'missing') -ErrorAction Stop } catch { Write-Host 'guest not ready, retrying' }
+'@
+    [System.IO.File]::WriteAllText((Join-Path $integrationRoot 'Deploy-ADScenario.ps1'), $handledScript, (New-Object System.Text.UTF8Encoding($false)))
+    $handledRun = New-IntegrationRun 'ad' '{}'
+    $handled = Invoke-IntegratedRunner 'ad' $handledRun.Id 'password'
+    if ($handled.ExitCode -ne 0 -or $handled.Status.status -ne 'completed') {
+        throw "Errors the scenario handled marked the run as failed: $($handled.Status.message)"
+    }
+    Remove-Item -LiteralPath $handledRun.Directory -Recurse -Force
+
     $arcFake = @'
 [CmdletBinding()]
 param([securestring]$Password, [switch]$EnableMonitoring, [switch]$UseManagedIdentity, [string]$VmPrefix, [string[]]$VMName)

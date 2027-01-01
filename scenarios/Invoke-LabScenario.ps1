@@ -918,7 +918,9 @@ function Invoke-LabScenarioRunner {
             Write-LabStatus $script:LabStatus
             return 2
         }
-        if ($powerShell.HadErrors) { throw 'Scenario completed with PowerShell errors.' }
+        # HadErrors stays set after handled errors, so on its own it does not mean the scenario failed.
+        $scriptExitCode = $runspace.SessionStateProxy.GetVariable('LASTEXITCODE')
+        if ($powerShell.HadErrors -and $scriptExitCode) { throw "Scenario exited with code $scriptExitCode." }
         if ($confirmationDeclined -and (Test-LabArcConfirmationDeclined -Response $response.value -Logs $script:LabStatusLogs.ToArray())) {
             $script:LabStatus.status = 'cancelled'
             $script:LabStatus.prompt = $null
