@@ -170,8 +170,22 @@ try {
       <InputLocale>en-US</InputLocale><SystemLocale>en-US</SystemLocale><UILanguage>en-US</UILanguage><UserLocale>en-US</UserLocale>
     </component>
     <component name="Microsoft-Windows-Shell-Setup" $component>
-      <OOBE><ProtectYourPC>3</ProtectYourPC></OOBE>
-      <UserAccounts><AdministratorPassword><Value>$plain</Value><PlainText>true</PlainText></AdministratorPassword></UserAccounts>
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+        <ProtectYourPC>3</ProtectYourPC>
+      </OOBE>
+      <UserAccounts>
+        <AdministratorPassword><Value>$plain</Value><PlainText>true</PlainText></AdministratorPassword>
+        <LocalAccounts>
+          <LocalAccount wcm:action="add">
+            <Name>LabAdmin</Name><Group>Administrators</Group>
+            <Password><Value>$plain</Value><PlainText>true</PlainText></Password>
+          </LocalAccount>
+        </LocalAccounts>
+      </UserAccounts>
       <AutoLogon><Password><Value>$plain</Value><PlainText>true</PlainText></Password><Enabled>true</Enabled><LogonCount>1</LogonCount><Username>Administrator</Username></AutoLogon>
       <FirstLogonCommands><SynchronousCommand wcm:action="add"><Order>1</Order><CommandLine>cmd.exe /c C:\Windows\Setup\Scripts\HyperVLabFirstLogon.cmd</CommandLine></SynchronousCommand></FirstLogonCommands>
     </component>
@@ -183,6 +197,7 @@ try {
             Set-Content -LiteralPath "$windows\Panther\unattend.xml" -Value $unattend -Encoding UTF8
             $cleanup = @'
 @echo off
+net user Administrator /active:yes >nul || goto failed
 set "key=HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
 reg add "%key%" /v AutoLogonCount /t REG_DWORD /d 0 /f >nul || goto failed
 reg add "%key%" /v AutoAdminLogon /t REG_SZ /d 0 /f >nul || goto failed

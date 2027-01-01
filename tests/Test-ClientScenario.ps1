@@ -149,6 +149,24 @@ try {
     $expected = foreach ($name in $clients) { foreach ($action in 'create', 'configure', 'secureboot', 'protector', 'tpm', 'start') { "$name`:$action" } }
     if (($script:vmActions -join ',') -ne ($expected -join ',')) { throw 'Client VM security/startup sequence was incorrect.' }
     Write-Host 'PASS: client VMs enable Secure Boot and TPM before starting'
+    $assignment = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$unattend'
+    }, $true)
+    if (-not $assignment) { throw 'Client answer file not found.' }
+    $plain = [System.Security.SecurityElement]::Escape('a<&b')
+    $name = 'LAB-PC01'
+    $component = 'processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"'
+    . ([scriptblock]::Create($assignment.Extent.Text))
+    $shell = ([xml]$unattend).unattend.settings.component | Where-Object { $_.OOBE }
+    foreach ($setting in 'HideEULAPage', 'HideOEMRegistrationScreen', 'HideOnlineAccountScreens', 'HideWirelessSetupInOOBE') {
+        if ($shell.OOBE.$setting -ne 'true') { throw "Client setup would stop for input: $setting is not set." }
+    }
+    $account = $shell.UserAccounts.LocalAccounts.LocalAccount
+    if ($account.Group -ne 'Administrators' -or $account.Password.Value -ne 'a<&b' -or $shell.AutoLogon.Username -ne 'Administrator') {
+        throw 'Client setup does not create a local account or sign in as Administrator.'
+    }
+    Write-Host 'PASS: client answer file skips OOBE prompts and defines the sign-in accounts'
 }
 finally {
     if (Get-PSDrive -Name X -ErrorAction SilentlyContinue) { Remove-PSDrive -Name X }
