@@ -18,6 +18,7 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Image Source="/LabStudio.png" Width="38" Height="38" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality" />
                     <TextBlock Text="Hyper-V Lab Studio" FontWeight="Bold" FontSize="16" VerticalAlignment="Center" />
+                    <TextBlock x:Name="VersionText" Foreground="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock x:Name="HeaderStatus" Grid.Column="1" Margin="0,0,14,0" VerticalAlignment="Center" Foreground="{StaticResource Muted}" />
                 <Button Grid.Column="2" Content="Exit" Click="Exit_Click" />

@@ -154,7 +154,7 @@ function Wait-Client ([string]$Name, [pscredential]$Credential, [scriptblock]$Te
     throw "$Name was not ready within 30 minutes. Guest setup may need input; the launcher cannot resolve guest setup prompts yet. Last result: $lastError"
 }
 
-Show-LabProgress 0 'Checking the AD lab and Windows 11 ISO'
+Show-LabProgress 0 'Checking the AD lab'
 if (-not (Get-VMSwitch -Name $SwitchName -ErrorAction SilentlyContinue)) { throw "Switch $SwitchName not found." }
 if (-not (Get-VM -Name $dcName -ErrorAction SilentlyContinue | Where-Object State -EQ 'Running')) {
     throw "$dcName must be running. Complete the matching AD lab first."
@@ -173,6 +173,7 @@ foreach ($name in $clients) {
     if (Test-Path -LiteralPath (Join-Path $DiskPath "$name.vhdx")) { throw "Disk for $name already exists; it will not be changed." }
 }
 
+Show-LabProgress 1 'Preparing Windows 11 disks'
 if (Test-Path -LiteralPath $BaseVhd) {
     $baseFile = Get-Item -LiteralPath $BaseVhd
     if ($baseFile.PSIsContainer -or $baseFile.Length -eq 0 -or -not $baseFile.IsReadOnly) {
@@ -182,7 +183,6 @@ if (Test-Path -LiteralPath $BaseVhd) {
 }
 else { New-ClientBaseVhd }
 
-Show-LabProgress 1 'Creating Windows 11 client disks'
 New-Item -ItemType Directory -Path $DiskPath -Force | Out-Null
 foreach ($name in $clients) {
     $vhd = Join-Path $DiskPath "$name.vhdx"

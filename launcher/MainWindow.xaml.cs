@@ -39,7 +39,7 @@ public partial class MainWindow : Window
         ["ad"] = ["Check prerequisites", "Use the prepared base disk", "Prepare domain controller", "Configure environment DNS", "Create and join member servers", "Add sample users and Group Policy"],
         ["web"] = ["Check existing AD environment", "Create and join SQL server", "Create and join web server", "Install SQL Server Express", "Configure database and firewall", "Install IIS and Zava application", "Verify application and database"],
         ["arc"] = ["Check Azure access", "Review and check guests", "Connect guests to Azure Arc", "Verify Azure connections"],
-        ["client"] = ["Check AD and Windows 11 ISO", "Create client disks", "Start clients with Secure Boot and TPM", "Join clients to the domain"]
+        ["client"] = ["Check the AD lab", "Prepare Windows 11 disks", "Start clients with Secure Boot and TPM", "Join clients to the domain"]
     };
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private RunRecord? activeRun;
@@ -59,6 +59,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        VersionText.Text = $"v{typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         ArcTargetBox.SelectedIndex = 0;
         foreach (TextBox input in new[] { PrefixBox, DomainBox, NetBiosBox, DcIpBox })
             input.TextChanged += (_, _) => UpdateSettingsSummary();
